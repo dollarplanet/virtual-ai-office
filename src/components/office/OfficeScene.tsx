@@ -10,6 +10,7 @@ import type { VirtualEmployee } from '@/office/types'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import { BeanBagUnit, BenchUnit, DeskUnit, SofaUnit } from './OfficeFurniture'
 import { OfficeRoom } from './OfficeRoom'
+import { RobotVacuum } from './RobotVacuum'
 import { SeatMarker } from './SeatMarker'
 
 function CameraRig({ resetToken }: { resetToken: number }) {
@@ -111,6 +112,8 @@ function SceneContents({
           taskType={taskBySeat.get(spec.seatId)}
         />
       ))}
+
+      <RobotVacuum />
 
       {emptySeats.map((seat) => (
         <SeatMarker key={seat.id} seat={seat} active={showSeatMarkers} />
