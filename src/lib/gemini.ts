@@ -4,7 +4,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { GoogleGenAI } from '@google/genai'
-import { getModelOption } from '@/office/models'
+import {
+  formatGeminiLabel,
+  getModelOption,
+  isGeminiModelForTask,
+} from '@/office/models'
 import { getGeminiApiKey } from '@/lib/settings-store'
 import type { TaskType } from '@/office/types'
 
@@ -49,13 +53,17 @@ export async function generateGeminiAsset({
   sessionId?: string
 }): Promise<GeneratedAsset> {
   const model = getModelOption(modelId)
-  if (!model || model.provider !== 'gemini' || !model.taskTypes.includes(taskType)) {
+  const supported = model
+    ? model.provider === 'gemini' && model.taskTypes.includes(taskType)
+    : isGeminiModelForTask(modelId, taskType)
+  if (!supported) {
     throw new GeminiGenerationError(
       'Model tidak mendukung jenis tugas ini.',
       'INVALID_MODEL',
       400,
     )
   }
+  const modelLabel = model?.label ?? formatGeminiLabel(modelId)
 
   if (taskType !== 'image' && taskType !== 'video') {
     throw new GeminiGenerationError(
@@ -77,7 +85,7 @@ export async function generateGeminiAsset({
   const ai = new GoogleGenAI({ apiKey })
 
   const interaction = await ai.interactions.create({
-    model: model.id,
+    model: modelId,
     input: prompt,
     stream: false,
     response_format:
@@ -86,14 +94,12 @@ export async function generateGeminiAsset({
             type: 'image',
             aspect_ratio: '4:3',
             image_size: '1K',
-            delivery: 'inline',
           }
         : {
             type: 'video',
             aspect_ratio: '16:9',
             duration: '10s',
             resolution: '720p',
-            delivery: 'inline',
           },
   })
 
@@ -144,8 +150,8 @@ export async function generateGeminiAsset({
   return {
     url: `/api/office/assets/${fileName}`,
     mimeType,
-    modelId: model.id,
-    modelLabel: model.label,
+    modelId,
+    modelLabel,
     provider: 'gemini',
   }
 }
@@ -155,25 +161,40 @@ Tulis dalam Bahasa Indonesia yang jelas, hidup, dan terstruktur.
 Ikuti brief pengguna dengan setia. Untuk naskah atau cerita, gunakan format yang mudah dibaca.
 Jangan menambahkan catatan meta, penjelasan proses, atau disclaimer kecuali diminta.`
 
+const CODING_SYSTEM_PROMPT = `Anda adalah software engineer senior di Virtual AI Office.
+Tulis kode yang bersih, aman, dan siap dipakai. Ikuti brief pengguna.
+Sertakan struktur file, dependency penting, dan contoh penggunaan bila relevan.
+Gunakan Bahasa Indonesia untuk penjelasan singkat, tetapi kode dan identifier tetap dalam bahasa Inggris.
+Jangan menambahkan catatan meta atau disclaimer kecuali diminta.`
+
 export async function generateGeminiText({
   modelId,
   prompt,
+  taskType,
+  instructions,
 }: {
   modelId: string
   prompt: string
+  taskType: 'text' | 'coding'
+  instructions?: string
 }) {
   const model = getModelOption(modelId)
-  if (
-    !model ||
-    model.provider !== 'gemini' ||
-    !model.taskTypes.includes('text')
-  ) {
+  const supported = model
+    ? model.provider === 'gemini' && model.taskTypes.includes(taskType)
+    : isGeminiModelForTask(modelId, taskType)
+  if (!supported) {
     throw new GeminiGenerationError(
-      'Model tidak mendukung tugas Teks.',
+      'Model tidak mendukung tugas ini.',
       'INVALID_MODEL',
       400,
     )
   }
+  const modelLabel = model?.label ?? formatGeminiLabel(modelId)
+  const basePrompt =
+    taskType === 'coding' ? CODING_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT
+  const systemPrompt = instructions?.trim()
+    ? `${basePrompt}\n\nSpesialisasi karyawan:\n${instructions.trim()}`
+    : basePrompt
 
   const apiKey = await getGeminiApiKey()
   if (!apiKey) {
@@ -188,10 +209,10 @@ export async function generateGeminiText({
 
   try {
     const interaction = await ai.interactions.create({
-      model: model.id,
+      model: modelId,
       input: prompt,
       stream: false,
-      system_instruction: TEXT_SYSTEM_PROMPT,
+      system_instruction: systemPrompt,
     })
 
     const text = interaction.output_text?.trim()
@@ -205,16 +226,27 @@ export async function generateGeminiText({
 
     return {
       text,
-      modelId: model.id,
-      modelLabel: model.label,
+      modelId,
+      modelLabel,
       provider: 'gemini' as const,
     }
   } catch (error) {
     if (error instanceof GeminiGenerationError) throw error
+    const detail = error instanceof Error ? error.message : 'unknown error'
+    const lower = detail.toLowerCase()
+    if (
+      /\b402\b/.test(lower) ||
+      lower.includes('prepayment credits') ||
+      lower.includes('billing')
+    ) {
+      throw new GeminiGenerationError(
+        'Kredit atau billing Gemini habis. Isi ulang kredit di Google AI Studio, lalu coba lagi.',
+        'BILLING_ERROR',
+        502,
+      )
+    }
     throw new GeminiGenerationError(
-      `Gemini gagal membuat teks: ${
-        error instanceof Error ? error.message : 'unknown error'
-      }`,
+      `Gemini gagal membuat teks: ${detail}`,
       'GEMINI_ERROR',
       502,
     )

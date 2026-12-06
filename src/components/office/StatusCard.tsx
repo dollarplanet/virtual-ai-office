@@ -88,6 +88,9 @@ export function StatusCard({
                 {Math.round(employee.progress)}%
               </span>
             )}
+            {employee.queueCount > 0 && (
+              <span className="text-[8.5px] text-slate-500">+{employee.queueCount}</span>
+            )}
           </div>
         )}
 
@@ -126,6 +129,11 @@ export function StatusCard({
                 <SeatIcon size={8} />
                 {employee.seatType === 'desk' ? 'Meja' : employee.seatType === 'bench' ? 'Bangku' : 'Sofa'}
               </span>
+              {employee.queueCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8.5px] text-slate-400">
+                  Antrian {employee.queueCount}
+                </span>
+              )}
             </div>
 
             <p className="truncate text-[9px] text-slate-500">{employee.role}</p>

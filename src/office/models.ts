@@ -34,43 +34,60 @@ export const MODEL_OPTIONS: ModelOption[] = [
     badge: 'Pro',
   },
   {
+    id: 'gemini-3.1-flash-image',
+    label: 'Nano Banana 3.1 Flash Image',
+    provider: 'gemini',
+    taskTypes: ['image'],
+    description: 'Model image Flash generasi 3.1, cepat untuk produksi visual.',
+    badge: 'Flash',
+  },
+  {
     id: 'gemini-3.1-flash-lite-image',
-    label: 'Nano Banana 2 Lite',
+    label: 'Nano Banana 3.1 Flash Lite',
     provider: 'gemini',
     taskTypes: ['image'],
     description: 'Paling cepat dan hemat untuk iterasi visual.',
-    badge: 'Cepat',
+    badge: 'Flash Lite',
   },
   {
-    id: 'gemini-omni-1.2-flash',
+    id: 'gemini-2.5-flash-image',
+    label: 'Nano Banana 2.5 Flash Image',
+    provider: 'gemini',
+    taskTypes: ['image'],
+    description:
+      'Model ID gemini-2.5-flash-image. Model Flash lama yang masih tersedia untuk kompatibilitas.',
+    badge: 'Flash Legacy',
+  },
+  {
+    id: 'gemini-omni-flash-preview',
     label: 'Gemini Omni Flash',
     provider: 'gemini',
     taskTypes: ['video'],
-    description: 'Video 3–15 detik dengan audio, rasio 16:9, hingga 4K.',
-    badge: 'Video',
+    description: 'Video Flash 3–15 detik dengan audio, rasio 16:9.',
+    badge: 'Flash Video',
   },
   {
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
     provider: 'gemini',
-    taskTypes: ['text'],
-    description: 'Cepat dan seimbang untuk naskah, cerita, dan artikel sehari-hari.',
+    taskTypes: ['text', 'coding'],
+    description: 'Cepat dan seimbang untuk naskah, cerita, artikel, dan kode.',
     badge: 'Rekomendasi',
   },
   {
     id: 'gemini-4-carbon',
     label: 'Gemini 4 Carbon',
     provider: 'gemini',
-    taskTypes: ['text'],
-    description: 'Reasoning terkuat untuk naskah panjang dan struktur kompleks.',
+    taskTypes: ['text', 'coding'],
+    description: 'Reasoning terkuat untuk naskah panjang dan kode kompleks.',
     badge: 'Pro',
   },
   {
     id: 'gemini-3.8-flash',
     label: 'Gemini 3.8 Flash',
     provider: 'gemini',
-    taskTypes: ['text'],
-    description: 'Model stabil generasi sebelumnya untuk penulisan umum.',
+    taskTypes: ['text', 'coding'],
+    description: 'Model stabil generasi sebelumnya untuk penulisan dan kode.',
     badge: 'Stabil',
   },
   {
@@ -93,7 +110,7 @@ export const MODEL_OPTIONS: ModelOption[] = [
 
 export const DEFAULT_MODEL_BY_TASK: Record<TaskType, string> = {
   image: 'gemini-nano-banana-2.1',
-  video: 'gemini-omni-1.2-flash',
+  video: 'gemini-omni-flash-preview',
   text: 'gemini-4-hydrogen',
   coding: 'deepseek-v4-pro',
 }
@@ -108,9 +125,109 @@ export const PROVIDER_COLOR: Record<AiProvider, string> = {
   deepseek: '#34d399',
 }
 
+const dynamicModelRegistry = new Map<string, ModelOption>()
+
+export function registerDynamicModels(models: ModelOption[]): void {
+  dynamicModelRegistry.clear()
+  for (const model of models) {
+    dynamicModelRegistry.set(model.id, model)
+  }
+}
+
 export function getModelOption(modelId: string | undefined): ModelOption | undefined {
   if (!modelId) return undefined
-  return MODEL_OPTIONS.find((model) => model.id === modelId)
+  return (
+    dynamicModelRegistry.get(modelId) ??
+    MODEL_OPTIONS.find((model) => model.id === modelId)
+  )
+}
+
+const EXCLUDED_GEMINI_PATTERNS = [
+  'embedding',
+  'tts',
+  'transcribe',
+  'live',
+  'computer-use',
+  'robotics',
+  'lyria',
+  'genie',
+  'decision',
+  'deep-research',
+  'antigravity',
+  'aqa',
+]
+
+/**
+ * Klasifikasi berbasis ID model. Dipakai untuk model dinamis yang belum ada
+ * di katalog statis.
+ */
+export function classifyGeminiModelId(modelId: string): TaskType[] {
+  const id = modelId.replace(/^models\//, '').toLowerCase()
+
+  if (EXCLUDED_GEMINI_PATTERNS.some((pattern) => id.includes(pattern))) {
+    return []
+  }
+
+  if (id.includes('image') || id.includes('banana') || id.includes('imagen')) {
+    return ['image']
+  }
+
+  if (id.includes('omni') || id.includes('veo') || id.includes('video')) {
+    return ['video']
+  }
+
+  if (!id.startsWith('gemini-')) return []
+
+  return ['text', 'coding']
+}
+
+export function isGeminiModelForTask(
+  modelId: string,
+  taskType: TaskType,
+): boolean {
+  return classifyGeminiModelId(modelId).includes(taskType)
+}
+
+export function formatGeminiLabel(modelId: string): string {
+  return modelId
+    .replace(/^models\//, '')
+    .split('-')
+    .map((part) =>
+      part === 'gemini'
+        ? 'Gemini'
+        : part.charAt(0).toUpperCase() + part.slice(1),
+    )
+    .join(' ')
+}
+
+export function deriveGeminiBadge(
+  modelId: string,
+  taskTypes: TaskType[],
+): string | undefined {
+  const id = modelId.toLowerCase()
+  const task = taskTypes[0]
+
+  if (task === 'image') {
+    if (id.includes('flash-lite')) return 'Flash Lite'
+    if (id.includes('flash')) return 'Flash'
+    if (id.includes('pro')) return 'Pro'
+    if (id.includes('banana')) return 'Banana'
+    return 'Gambar'
+  }
+
+  if (task === 'video') {
+    return id.includes('flash') ? 'Flash Video' : 'Video'
+  }
+
+  if (task === 'text') {
+    if (id.includes('carbon') || id.includes('pro')) return 'Pro'
+    if (id.includes('flash-lite') || id.includes('lite')) return 'Lite'
+    if (id.includes('flash')) return 'Flash'
+    if (id.includes('neon') || id.includes('hydrogen')) return 'Gemini 4'
+    return 'Teks'
+  }
+
+  return undefined
 }
 
 export function getModelsForTask(taskType: TaskType): ModelOption[] {
@@ -153,11 +270,15 @@ export function isLiveModelForTask(
   modelId: string | undefined,
   taskType: TaskType,
 ): boolean {
+  if (!modelId) return false
   const model = getModelOption(modelId)
-  if (!model || !model.taskTypes.includes(taskType)) return false
+  if (!model) return isGeminiModelForTask(modelId, taskType)
+  if (!model.taskTypes.includes(taskType)) return false
 
   if (taskType === 'image' || taskType === 'video') return model.provider === 'gemini'
-  if (taskType === 'text') return model.provider === 'gemini' || model.provider === 'deepseek'
+  if (taskType === 'text' || taskType === 'coding') {
+    return model.provider === 'gemini' || model.provider === 'deepseek'
+  }
   return false
 }
 

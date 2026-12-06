@@ -1,29 +1,48 @@
 export type TaskType = 'image' | 'video' | 'text' | 'coding'
 
+export type SkillType = TaskType
+
 export type SeatType = 'desk' | 'bench' | 'sofa'
 
 export type ProviderId = 'gemini' | 'deepseek' | 'pending'
 
+/** Status yang dipakai avatar/status card di scene 3D. */
 export type EmployeeStatus =
   | 'entering'
   | 'thinking'
   | 'using_tool'
   | 'generating'
+  | 'review'
   | 'waiting_approval'
   | 'done'
   | 'error'
   | 'left'
 
+export type TaskStatus =
+  | 'backlog'
+  | 'assigned'
+  | 'waiting_seat'
+  | 'entering'
+  | 'running'
+  | 'review'
+  | 'waiting_approval'
+  | 'done'
+  | 'error'
+  | 'cancelled'
+
+export type TaskActivity =
+  | 'thinking'
+  | 'using_tool'
+  | 'generating'
+  | 'waiting_approval'
+  | null
+
 export interface Seat {
   id: string
   type: SeatType
-  /** Posisi duduk avatar di lantai. */
   position: [number, number, number]
-  /** Rotasi avatar (menghadap furnitur). */
   rotation: number
-  /** Tinggi dudukan, dipakai untuk animasi duduk. */
   seatHeight: number
-  /** Furnitur induk, mis. desk-1 / bench-1 / sofa-1. */
   groupId: string
   label: string
 }
@@ -56,6 +75,28 @@ export interface SofaSpec {
   seatIds: string[]
 }
 
+export interface AppearanceProfile {
+  seed: number
+  skin: string
+  hair: string
+  hairStyle: 'short' | 'bob' | 'bun' | 'curl'
+  shirt: string
+  accent: string
+}
+
+export interface Employee {
+  id: string
+  name: string
+  skillType: SkillType
+  modelId: string
+  provider: ProviderId
+  skillName: string
+  skillInstructions: string
+  appearance: AppearanceProfile
+  createdAt: number
+  updatedAt: number
+}
+
 export interface ApprovalRequest {
   id: string
   prompt: string
@@ -63,23 +104,10 @@ export interface ApprovalRequest {
   createdAt: number
 }
 
-export interface VirtualEmployee {
-  sessionId: string
-  name: string
-  role: string
-  taskType: TaskType
-  modelId: string
-  provider: ProviderId
-  seatId: string
-  seatType: SeatType
-  status: EmployeeStatus
-  task: string
-  currentTask: string
-  progress: number
-  error?: string
-  approval?: ApprovalRequest
+export interface TaskRevision {
+  id: string
+  note: string
   createdAt: number
-  updatedAt: number
 }
 
 export type MessageKind = 'text' | 'tool' | 'image' | 'video' | 'code' | 'document' | 'note'
@@ -97,15 +125,7 @@ export interface ChatMessage {
   createdAt: number
 }
 
-export interface HireInput {
-  name: string
-  role: string
-  taskType: TaskType
-  modelId: string
-  task: string
-}
-
-export interface TaskResult {
+export interface TaskOutput {
   kind: MessageKind
   text: string
   assetUrl?: string
@@ -114,15 +134,78 @@ export interface TaskResult {
   live?: boolean
 }
 
-export interface OfficeState {
-  hydrated: boolean
-  employees: VirtualEmployee[]
-  messages: Record<string, ChatMessage[]>
-  lastError?: string
+export interface Task {
+  id: string
+  title: string
+  instruction: string
+  skillType: SkillType
+  assignedEmployeeId?: string
+  status: TaskStatus
+  queueOrder: number
+  seatId?: string
+  activity: TaskActivity
+  progress: number
+  messages: ChatMessage[]
+  output?: TaskOutput
+  approval?: ApprovalRequest
+  revisions?: TaskRevision[]
+  error?: string
+  createdAt: number
+  assignedAt?: number
+  startedAt?: number
+  finishedAt?: number
+}
+
+/** Bentuk data yang dikonsumsi scene 3D. */
+export interface VirtualEmployee {
+  sessionId: string
+  employeeId: string
+  name: string
+  role: string
+  taskType: SkillType
+  modelId: string
+  provider: ProviderId
+  seatId: string
+  seatType: SeatType
+  status: EmployeeStatus
+  task: string
+  currentTask: string
+  progress: number
+  queueCount: number
+  appearance: AppearanceProfile
+  approval?: ApprovalRequest
+}
+
+export interface HireInput {
+  name: string
+  skillType: SkillType
+  modelId: string
+  skillName: string
+  skillInstructions: string
+  appearanceSeed?: number
 }
 
 export interface HireResult {
   ok: boolean
-  sessionId?: string
+  employeeId?: string
   reason?: string
+}
+
+export interface TaskInput {
+  title: string
+  instruction: string
+  skillType: SkillType
+}
+
+export interface TaskActionResult {
+  ok: boolean
+  taskId?: string
+  reason?: string
+}
+
+export interface OfficeState {
+  hydrated: boolean
+  employees: Employee[]
+  tasks: Task[]
+  lastError?: string
 }

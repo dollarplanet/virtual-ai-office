@@ -92,9 +92,10 @@ export function EmployeeAvatar({
   const task = TASK_META[employee.taskType]
   const isWorking = ['thinking', 'using_tool', 'generating'].includes(employee.status)
   const hash = useMemo(() => hashName(employee.name), [employee.name])
-  const skin = SKIN[hash % SKIN.length]
-  const hair = HAIR[(hash >> 3) % HAIR.length]
-  const bodyColor = BODY[employee.taskType] ?? '#334155'
+  const skin = employee.appearance?.skin ?? SKIN[hash % SKIN.length]
+  const hair = employee.appearance?.hair ?? HAIR[(hash >> 3) % HAIR.length]
+  const hairStyle = employee.appearance?.hairStyle ?? 'short'
+  const bodyColor = employee.appearance?.shirt ?? BODY[employee.taskType] ?? '#334155'
   const phase = (hash % 100) / 10
   const labelLift = Number(seat.id.split('-')[1] ?? 0) % 2 === 0 ? 0 : 0.32
 
@@ -238,10 +239,38 @@ export function EmployeeAvatar({
               <sphereGeometry args={[0.2, 24, 18]} />
               <meshStandardMaterial color={skin} roughness={0.72} />
             </mesh>
-            <mesh position={[0, 0.1, -0.02]} scale={[1, 0.7, 1]} castShadow>
+            <mesh
+              position={
+                hairStyle === 'bob'
+                  ? [0, 0.04, -0.02]
+                  : [0, 0.1, -0.02]
+              }
+              scale={
+                hairStyle === 'bob'
+                  ? [1.06, 0.95, 1.06]
+                  : [1, 0.7, 1]
+              }
+              castShadow
+            >
               <sphereGeometry args={[0.205, 20, 14]} />
               <meshStandardMaterial color={hair} roughness={0.92} />
             </mesh>
+            {hairStyle === 'bun' && (
+              <mesh position={[0, 0.23, -0.14]} castShadow>
+                <sphereGeometry args={[0.09, 12, 10]} />
+                <meshStandardMaterial color={hair} roughness={0.92} />
+              </mesh>
+            )}
+            {hairStyle === 'curl' && (
+              <>
+                {[-0.12, 0, 0.12].map((x) => (
+                  <mesh key={x} position={[x, 0.2, 0.03]} castShadow>
+                    <sphereGeometry args={[0.065, 10, 8]} />
+                    <meshStandardMaterial color={hair} roughness={0.92} />
+                  </mesh>
+                ))}
+              </>
+            )}
             <mesh position={[-0.068, 0.015, 0.185]}>
               <sphereGeometry args={[0.018, 10, 8]} />
               <meshBasicMaterial color="#0b1119" />

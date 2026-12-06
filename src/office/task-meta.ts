@@ -8,7 +8,13 @@ import {
   Sofa,
   type LucideIcon,
 } from 'lucide-react'
-import type { EmployeeStatus, ProviderId, SeatType, TaskType } from './types'
+import type {
+  EmployeeStatus,
+  ProviderId,
+  SeatType,
+  TaskStatus,
+  TaskType,
+} from './types'
 
 export const TASK_META: Record<
   TaskType,
@@ -56,7 +62,7 @@ export const TASK_META: Record<
   coding: {
     label: 'Koding',
     short: 'Koding',
-    description: 'Tulis kode, perbaiki bug, dan jalankan test',
+    description: 'Tulis kode, perbaiki bug, dan susun solusi',
     color: '#34d399',
     soft: 'rgba(52, 211, 153, 0.12)',
     border: 'rgba(52, 211, 153, 0.28)',
@@ -110,6 +116,14 @@ export const STATUS_META: Record<
     border: 'rgba(251, 191, 36, 0.3)',
     busy: true,
   },
+  review: {
+    label: 'Menunggu ACC',
+    short: 'ACC',
+    color: '#f59e0b',
+    soft: 'rgba(245, 158, 11, 0.14)',
+    border: 'rgba(245, 158, 11, 0.3)',
+    busy: false,
+  },
   waiting_approval: {
     label: 'Menunggu persetujuan',
     short: 'Persetujuan',
@@ -144,6 +158,72 @@ export const STATUS_META: Record<
   },
 }
 
+export const TASK_STATUS_META: Record<
+  TaskStatus,
+  { label: string; color: string; soft: string; border: string }
+> = {
+  backlog: {
+    label: 'Backlog',
+    color: '#94a3b8',
+    soft: 'rgba(148, 163, 184, 0.12)',
+    border: 'rgba(148, 163, 184, 0.28)',
+  },
+  assigned: {
+    label: 'Di-assign',
+    color: '#7dd3fc',
+    soft: 'rgba(125, 211, 252, 0.12)',
+    border: 'rgba(125, 211, 252, 0.28)',
+  },
+  waiting_seat: {
+    label: 'Menunggu bangku',
+    color: '#fbbf24',
+    soft: 'rgba(251, 191, 36, 0.12)',
+    border: 'rgba(251, 191, 36, 0.28)',
+  },
+  entering: {
+    label: 'Masuk kantor',
+    color: '#22d3ee',
+    soft: 'rgba(34, 211, 238, 0.12)',
+    border: 'rgba(34, 211, 238, 0.28)',
+  },
+  running: {
+    label: 'Berjalan',
+    color: '#a78bfa',
+    soft: 'rgba(167, 139, 250, 0.12)',
+    border: 'rgba(167, 139, 250, 0.28)',
+  },
+  review: {
+    label: 'Menunggu ACC',
+    color: '#f59e0b',
+    soft: 'rgba(245, 158, 11, 0.12)',
+    border: 'rgba(245, 158, 11, 0.28)',
+  },
+  waiting_approval: {
+    label: 'Menunggu persetujuan',
+    color: '#fb7185',
+    soft: 'rgba(251, 113, 133, 0.12)',
+    border: 'rgba(251, 113, 133, 0.28)',
+  },
+  done: {
+    label: 'Selesai',
+    color: '#34d399',
+    soft: 'rgba(52, 211, 153, 0.12)',
+    border: 'rgba(52, 211, 153, 0.28)',
+  },
+  error: {
+    label: 'Gagal',
+    color: '#f87171',
+    soft: 'rgba(248, 113, 113, 0.12)',
+    border: 'rgba(248, 113, 113, 0.28)',
+  },
+  cancelled: {
+    label: 'Dibatalkan',
+    color: '#64748b',
+    soft: 'rgba(100, 116, 139, 0.12)',
+    border: 'rgba(100, 116, 139, 0.28)',
+  },
+}
+
 export const PROVIDER_META: Record<
   ProviderId,
   { label: string; short: string; description: string; color: string; soft: string }
@@ -151,14 +231,14 @@ export const PROVIDER_META: Record<
   gemini: {
     label: 'Google Gemini',
     short: 'Gemini',
-    description: 'Model media Gemini untuk gambar dan video',
+    description: 'Model Gemini untuk gambar, video, teks, dan koding',
     color: '#60a5fa',
     soft: 'rgba(96, 165, 250, 0.12)',
   },
   deepseek: {
     label: 'DeepSeek',
     short: 'DeepSeek',
-    description: 'Khusus sektor Koding',
+    description: 'Model teks dan koding',
     color: '#34d399',
     soft: 'rgba(52, 211, 153, 0.12)',
   },

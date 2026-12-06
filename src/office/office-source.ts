@@ -1,4 +1,10 @@
-import type { HireInput, HireResult, OfficeState } from './types'
+import type {
+  HireInput,
+  HireResult,
+  OfficeState,
+  TaskActionResult,
+  TaskInput,
+} from './types'
 
 export interface OfficeSource {
   getSnapshot(): OfficeState
@@ -6,16 +12,25 @@ export interface OfficeSource {
   subscribe(listener: () => void): () => void
   start(): void
   hire(input: HireInput): HireResult
-  sendMessage(sessionId: string, text: string): void
-  resolveApproval(sessionId: string, approved: boolean): void
-  endSession(sessionId: string): void
+  updateEmployeeSkill(
+    employeeId: string,
+    input: { skillName: string; skillInstructions: string },
+  ): TaskActionResult
+  fireEmployee(employeeId: string): void
+  createTask(input: TaskInput): TaskActionResult
+  assignTask(taskId: string, employeeId: string): TaskActionResult
+  unassignTask(taskId: string): void
+  cancelTask(taskId: string): void
+  retryTask(taskId: string): void
+  approveTask(taskId: string): TaskActionResult
+  requestRevision(taskId: string, note: string): TaskActionResult
   reset(): void
 }
 
 const EMPTY_STATE: OfficeState = {
   hydrated: false,
   employees: [],
-  messages: {},
+  tasks: [],
 }
 
 export function createServerSnapshot(): OfficeState {

@@ -34,7 +34,7 @@ const PROVIDER_INFO: Record<
 > = {
   gemini: {
     name: 'Gemini',
-    hint: 'Untuk gambar, video, dan teks.',
+    hint: 'Untuk gambar, video, teks, dan koding.',
     placeholder: 'AIza...',
     link: 'https://aistudio.google.com/apikey',
     linkLabel: 'Buka Google AI Studio',
@@ -42,7 +42,7 @@ const PROVIDER_INFO: Record<
   },
   deepseek: {
     name: 'DeepSeek',
-    hint: 'Untuk tugas Teks. Koding menyusul.',
+    hint: 'Untuk tugas Teks dan Koding.',
     placeholder: 'sk-...',
     link: 'https://platform.deepseek.com/api_keys',
     linkLabel: 'Buka DeepSeek Platform',
@@ -349,8 +349,8 @@ export function SettingsPanel({
           <div className="flex items-center justify-between border-t border-white/10 pt-3">
             <p className="text-[9.5px] text-slate-500">
               {provider === 'gemini'
-                ? 'Gemini mendukung gambar, video, dan teks.'
-                : 'DeepSeek mendukung teks; koding menyusul.'}
+                ? 'Gemini mendukung gambar, video, teks, dan koding.'
+                : 'DeepSeek mendukung teks dan koding.'}
             </p>
             <a
               href={info.link}

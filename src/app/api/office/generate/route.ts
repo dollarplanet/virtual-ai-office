@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { GeminiGenerationError, generateGeminiAsset } from '@/lib/gemini'
-import { getModelOption } from '@/office/models'
+import { isGeminiModelForTask } from '@/office/models'
 import type { TaskType } from '@/office/types'
 
 export const runtime = 'nodejs'
@@ -41,9 +41,13 @@ export async function POST(request: Request) {
     )
   }
 
-  if (!modelId || !getModelOption(modelId)) {
+  if (!modelId || !isGeminiModelForTask(modelId, taskType)) {
     return NextResponse.json(
-      { ok: false, code: 'INVALID_MODEL', message: 'Model tidak dikenal.' },
+      {
+        ok: false,
+        code: 'INVALID_MODEL',
+        message: 'Model tidak mendukung tugas ini.',
+      },
       { status: 400 },
     )
   }
@@ -96,6 +100,13 @@ export async function POST(request: Request) {
     ) {
       message =
         'API key Gemini tidak valid atau tidak memiliki akses. Periksa key di Pengaturan.'
+    } else if (
+      /\b402\b/.test(lower) ||
+      lower.includes('prepayment credits') ||
+      lower.includes('billing')
+    ) {
+      message =
+        'Kredit atau billing Gemini habis. Isi ulang kredit di Google AI Studio, lalu coba lagi.'
     } else if (lower.includes('429') || lower.includes('quota') || lower.includes('rate limit')) {
       message = 'Kuota atau rate limit Gemini tercapai. Coba lagi beberapa saat lagi.'
     } else if (lower.includes('404') || lower.includes('not found')) {

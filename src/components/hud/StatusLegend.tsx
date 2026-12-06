@@ -8,7 +8,7 @@ const LEGEND_STATUSES = [
   'thinking',
   'using_tool',
   'generating',
-  'waiting_approval',
+  'review',
   'done',
 ] as const
 

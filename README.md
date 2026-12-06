@@ -1,28 +1,54 @@
 # Virtual AI Office
 
-Ruang kerja 3D interaktif untuk memantau karyawan AI di satu kantor bersama. Gambar dan video digenerate dengan **Google Gemini**, sedangkan naskah/cerita bisa memakai **Gemini atau DeepSeek**. API key diatur dari dalam aplikasi, bukan environment variable.
+Ruang kerja 3D untuk mengelola karyawan AI dan task. Karyawan dipisahkan dari task: satu karyawan bisa menerima banyak task, sedangkan task bisa ditumpuk dan di-assign kapan saja.
 
-## Fitur saat ini
+## Model kerja
 
-- **9 slot duduk**: 5 meja kerja, 2 bangku panjang, 2 sofa. Alokasi otomatis ke slot kosong.
-- **Empat jenis tugas**: Gambar, Video, Teks, Koding.
-  - **Gambar/Video**: Gemini.
-  - **Teks**: Gemini atau DeepSeek.
-  - **Koding**: DeepSeek, integrasi menyusul.
-- **Pengaturan API key dari UI**:
-  - Tab **Gemini** dan **DeepSeek**.
-  - Key disimpan server-side di `data/settings.json` (mode 0600, di-ignore git).
-  - Browser hanya menerima versi masked (`••••••••7890`).
-  - Bisa diganti atau dihapus tanpa restart.
-- **Model selector hanya muncul jika provider-nya aktif**:
-  - Tanpa key: model disembunyikan, tombol rekrut untuk tugas terkait dinonaktifkan.
-  - Dengan key: model yang tersedia langsung muncul.
-- **Generate live**:
-  - Gambar/video lewat Gemini.
-  - Teks lewat Gemini atau DeepSeek.
-- **Tanpa mode demo**: tidak ada output placeholder atau data contoh otomatis.
-- Avatar berjalan dari pintu ke slot kosong, duduk sesuai furnitur, dan menampilkan status real-time.
-- Drawer karyawan: transcript, aktivitas tool, preview gambar/video, blok teks dengan tombol **Salin**, persetujuan, dan akhiri sesi.
+- **Karyawan** punya tepat **satu tipe skill** (`gambar`, `video`, `teks`, `koding`) dan **satu model AI**.
+- Tipe skill, model, dan visual **terkunci setelah rekrut**.
+- Nama skill dan instruksi skill masih bisa diedit.
+- **Task dibuat terpisah** dan masuk backlog.
+- Task di-assign ke karyawan dengan tipe skill yang sama.
+- Setiap karyawan punya **antrian task** (FIFO).
+- **Karyawan unlimited**, tetapi hanya **9 yang bisa bekerja bersamaan** karena jumlah bangku tetap 9.
+- Karyawan hanya masuk kantor dan duduk saat mendapat task. Jika tidak ada bangku, task menunggu bangku (tidak tampil di scene).
+- Setelah generate selesai, task masuk **Menunggu ACC**. Karyawan tetap duduk di bangku sampai kamu menyetujui hasil atau meminta revisi.
+- **Revisi** mengirim catatan ke karyawan yang sama; karyawan mengerjakan ulang di bangku yang sama, lalu kembali menunggu ACC.
+- Setelah ACC, karyawan langsung mengambil task berikutnya tanpa meninggalkan bangku. Jika antrian habis, karyawan keluar dan bangku dibebaskan.
+- Task `error` langsung lanjut ke task berikutnya tanpa menunggu ACC; hasil gagal tetap tersimpan di riwayat.
+- Visual dibuat random saat hiring, disimpan, dan tidak berubah. Bisa diacak sebelum konfirmasi hire.
+- Karyawan bisa dipecat; task antriannya kembali ke backlog.
+
+```text
+Task dibuat → Backlog
+      ↓ assign ke karyawan yang skill-nya cocok
+Antrian karyawan
+      ├─ ada bangku → masuk → kerja
+      └─ tidak ada bangku → menunggu bangku
+      ↓ hasil selesai
+Menunggu ACC  ←──── minta revisi ────┐
+      ├─ ACC ──────────────┐         │
+      │                    │         │
+      │        karyawan revisi ulang ┘
+      ↓
+Task berikutnya → tetap di bangku
+Antrian kosong → keluar, bangku bebas
+```
+
+## Fitur
+
+- 9 bangku: 5 meja, 2 bangku panjang, 2 sofa.
+- Task board: backlog, berjalan/antrian, riwayat.
+- Assign task ke karyawan dari task board atau drawer karyawan.
+- Employee drawer: skill, model, task saat ini, antrian, riwayat, edit skill, pecati.
+- Task drawer: instruksi, progress, output, ACC, revisi, assign, retry, cancel.
+- Generate live:
+  - Gambar/video: Gemini.
+  - Teks: Gemini atau DeepSeek.
+  - Koding: Gemini atau DeepSeek (output kode, tanpa eksekusi).
+- Model Gemini diambil dinamis dari API key, termasuk model Flash.
+- Pengaturan API key Gemini/DeepSeek dari UI, disimpan server-side di `data/settings.json`.
+- Appearance karyawan acak dan persisten.
 
 ## Menjalankan
 
@@ -33,8 +59,6 @@ npm run dev
 
 Buka `http://localhost:3000`.
 
-Perintah lain:
-
 ```bash
 npm run typecheck
 npm run build
@@ -43,108 +67,66 @@ npm run start
 
 ## Mengatur API key
 
-1. Klik ikon **Pengaturan** (gear) di kanan atas, atau **Atur API Key** pada empty state.
+1. Klik ikon **Pengaturan** di kanan atas.
 2. Pilih tab **Gemini** atau **DeepSeek**.
-3. Tempel API key, lalu klik **Simpan API key**.
-4. Model yang sesuai langsung muncul di panel rekrut.
-5. Untuk mengganti atau menghapus key, buka Pengaturan lagi.
-
-Link pembuatan key:
+3. Tempel key dan simpan.
+4. Model yang sesuai langsung muncul saat hiring.
 
 - Gemini: [Google AI Studio](https://aistudio.google.com/apikey)
 - DeepSeek: [DeepSeek Platform](https://platform.deepseek.com/api_keys)
 
-Key disimpan di:
+Key disimpan di `data/settings.json` (mode `0600`, di-ignore git). Browser hanya menerima versi masked.
 
-```text
-data/settings.json
-```
+## Status task
 
-File tersebut di-ignore git dan hanya bisa dibaca server. Jangan commit isinya.
-
-## Tugas Teks
-
-Teks mendukung:
-
-- naskah, cerita pendek, artikel, dokumen, dan copywriting;
-- instruksi lanjutan untuk merevisi atau melanjutkan naskah;
-- pemilihan model Gemini atau DeepSeek saat rekrut;
-- hasil ditampilkan sebagai blok dokumen di drawer dengan tombol **Salin**.
-
-Model teks:
-
-| Provider | Model | Catatan |
-| --- | --- | --- |
-| Gemini | `gemini-4-hydrogen` | Cepat & seimbang (default) |
-| Gemini | `gemini-4-carbon` | Reasoning untuk naskah panjang |
-| Gemini | `gemini-3.8-flash` | Model stabil generasi sebelumnya |
-| DeepSeek | `deepseek-v4-pro` | Kualitas lebih tinggi |
-| DeepSeek | `deepseek-flash` | Cepat & hemat |
-
-## Alur generate
-
-1. Rekrut karyawan, pilih jenis tugas dan model.
-2. Karyawan berjalan ke slot kosong dan mulai bekerja.
-3. Server memanggil provider:
-   - Gambar/video: `POST /api/office/generate` → Gemini → file di `data/generated/`.
-   - Teks: `POST /api/office/generate-text` → Gemini/DeepSeek → teks.
-   - Media disajikan lewat `GET /api/office/assets/[file]` dengan dukungan HTTP Range.
-4. Hasil muncul di drawer.
-5. Jika tugas meminta pengiriman, muncul kartu **Setujui/Tolak**.
+| Status | Arti |
+| --- | --- |
+| `backlog` | Belum di-assign |
+| `assigned` | Sudah di-assign, menunggu giliran |
+| `waiting_seat` | Menunggu bangku kosong |
+| `entering` | Karyawan berjalan ke bangku |
+| `running` | Sedang dikerjakan |
+| `review` | Menunggu ACC atau revisi dari pengguna |
+| `done` | Selesai setelah ACC |
+| `error` | Gagal (bisa retry) |
+| `cancelled` | Dibatalkan |
 
 ## Endpoint
 
 | Method | Endpoint | Fungsi |
 | --- | --- | --- |
 | GET | `/api/office/providers` | Status key Gemini & DeepSeek |
-| GET/POST/DELETE | `/api/office/settings` | Baca status, simpan, hapus API key (`?provider=gemini\|deepseek`) |
-| POST | `/api/office/generate` | Generate gambar/video Gemini |
-| POST | `/api/office/generate-text` | Generate teks Gemini/DeepSeek |
+| GET | `/api/office/models` | Daftar model Gemini yang didukung key |
+| GET/POST/DELETE | `/api/office/settings` | Simpan/hapus API key (`?provider=gemini\|deepseek`) |
+| POST | `/api/office/generate` | Gambar/video Gemini |
+| POST | `/api/office/generate-text` | Teks/koding Gemini atau DeepSeek |
 | GET | `/api/office/assets/[file]` | Serve media + Range |
 
 ## Arsitektur
 
 ```text
 src/
-├── app/
-│   ├── api/office/
-│   │   ├── generate/route.ts        # Gambar/video Gemini
-│   │   ├── generate-text/route.ts   # Teks Gemini/DeepSeek
-│   │   ├── providers/route.ts       # Status key
-│   │   ├── settings/route.ts        # Simpan/hapus API key
-│   │   └── assets/[file]/route.ts   # Media + Range
-│   └── ...
+├── app/api/office/          # Providers, models, settings, generate, assets
 ├── components/
-│   ├── office/                      # Scene 3D, furnitur, avatar, status
-│   └── hud/                         # Top bar, rekrut, drawer, Pengaturan
-├── lib/
-│   ├── gemini.ts                    # Gemini media + teks
-│   ├── deepseek.ts                  # DeepSeek teks
-│   ├── settings-store.ts            # File settings server-side
-│   ├── textures.ts
-│   └── cn.ts
+│   ├── office/              # Scene 3D, furnitur, avatar, status card
+│   └── hud/                 # Top bar, StaffPanel, TaskBoard, drawers, settings
+├── lib/                     # Gemini, DeepSeek, settings store, textures
 └── office/
-    ├── types.ts
-    ├── models.ts                    # Katalog model
-    ├── seat-layout.ts               # 9 slot + alokasi
-    ├── task-meta.ts
-    ├── defaults.ts                  # Nama/role fallback
-    ├── office-source.ts
-    ├── client-source.ts             # Lifecycle live
+    ├── types.ts             # Employee, Task, status, appearance
+    ├── appearance.ts        # Random appearance permanent
+    ├── models.ts            # Katalog + model dinamis
+    ├── selectors.ts         # Runtime employee, queue, scene views
+    ├── seat-layout.ts       # 9 bangku
+    ├── client-source.ts     # State machine: queue, seat, generate, persistence
     └── use-office-store.ts
 ```
 
-## Roadmap
+## Batasan saat ini
 
-1. **Selesai** — UI 3D, 9 slot, alokasi otomatis, pengaturan API key dinamis Gemini/DeepSeek, generate gambar/video, generate teks, approval, persistence.
-2. **Berikutnya** — SSE + state API, Mastra + LibSQL, transcript asli.
-3. **Koding** — aktifkan DeepSeek untuk sektor Koding.
-4. **Media lanjutan** — edit gambar multi-turn, referensi gambar, opsi durasi/resolusi video.
-
-## Catatan teknis
-
-- Three.js dirender client-side lewat `next/dynamic` (`ssr: false`).
-- Tekstur layar, lantai, jendela, dan papan tulis dibuat prosedural.
-- Status card memakai `<Html>` dari drei dan baru dipasang setelah mount.
-- Settings dan hasil media berada di `data/` (di-ignore git).
-- Aplikasi ini single-owner/local. Menu Pengaturan tidak memiliki autentikasi; jangan ekspos ke publik tanpa menambahkan auth.
+- State disimpan di `localStorage` (`virtual-ai-office:workflow:v1`).
+- Task yang sedang berjalan akan menjadi `error` jika halaman di-reload; bisa di-retry.
+- Task yang sedang menunggu ACC tetap tersimpan setelah reload; karyawan dikembalikan ke bangku saat tersedia.
+- Koding menghasilkan kode, belum menjalankan kode di sandbox.
+- Tidak ada memori antar-task; setiap task memakai instruksi task + skill karyawan.
+- Menu Pengaturan belum punya autentikasi; jangan ekspos publik tanpa auth.
+- Model Gemini mengikuti kuota dan kredit project API key. Free tier tertentu bisa membatasi model gambar/video, dan kredit yang habis akan tampil sebagai pesan billing.

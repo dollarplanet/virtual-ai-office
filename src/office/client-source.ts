@@ -1,5 +1,7 @@
+import { createAppearance, randomAppearanceSeed } from './appearance'
 import { DEFAULT_ROLE, FALLBACK_NAMES } from './defaults'
 import {
+  formatGeminiLabel,
   getDefaultModel,
   getModelOption,
   isLiveModelForTask,
@@ -7,66 +9,42 @@ import {
 } from './models'
 import type { OfficeSource } from './office-source'
 import { createServerSnapshot } from './office-source'
-import { getNextFreeSeat, getSeat } from './seat-layout'
+import { getNextFreeSeat } from './seat-layout'
 import type {
-  ApprovalRequest,
   ChatMessage,
-  EmployeeStatus,
+  Employee,
   HireInput,
   HireResult,
   OfficeState,
-  TaskResult,
-  TaskType,
-  VirtualEmployee,
+  SkillType,
+  Task,
+  TaskActionResult,
+  TaskActivity,
+  TaskInput,
+  TaskOutput,
+  TaskStatus,
 } from './types'
 
-const STORAGE_KEY = 'virtual-ai-office:v3'
+const STORAGE_KEY = 'virtual-ai-office:workflow:v1'
 
-const BUSY_STATUSES: EmployeeStatus[] = [
-  'entering',
-  'thinking',
-  'using_tool',
-  'generating',
-]
+const SKILL_TYPES: SkillType[] = ['image', 'video', 'text', 'coding']
+const ACTIVE_TASK_STATUSES: TaskStatus[] = ['entering', 'running', 'review']
+const QUEUE_TASK_STATUSES: TaskStatus[] = ['assigned', 'waiting_seat']
 
-const APPROVAL_PATTERN = /(kirim|email|publikasi|publish|unggah|posting|bagikan)/i
-
-const THINKING_TASK: Record<TaskType, string> = {
-  image: 'Membaca brief dan menyusun arah visual',
-  video: 'Membaca brief dan menyusun alur cerita',
-  text: 'Membaca brief dan menyusun kerangka tulisan',
-  coding: 'Membaca brief dan memetakan kode',
+const DEFAULT_SKILL_INSTRUCTIONS: Record<SkillType, string> = {
+  image:
+    'Buat aset visual yang rapi, relevan dengan brief, dan mudah dipakai. Utamakan komposisi yang jelas.',
+  video:
+    'Buat video pendek yang sinematik, sesuai brief, dengan arahan gerakan kamera dan suasana yang konsisten.',
+  text:
+    'Tulis teks yang jelas, hidup, dan terstruktur. Ikuti brief dan gunakan Bahasa Indonesia yang baik.',
+  coding:
+    'Tulis kode yang bersih, aman, dan lengkap. Sertakan penjelasan singkat serta contoh penggunaan bila perlu.',
 }
 
-const TOOL_DONE: Record<TaskType, string> = {
-  image: 'generate_image selesai · hasil siap ditinjau.',
-  video: 'generate_video selesai · preview video siap.',
-  text: 'write_text selesai · naskah siap ditinjau.',
-  coding: 'write_code selesai · 4 file diperbarui.',
-}
-
-type GenerateResponse = {
-  ok?: boolean
-  code?: string
-  message?: string
-  url?: string
-  mimeType?: string
-  modelId?: string
-  modelLabel?: string
-}
-
-type TextResponse = {
-  ok?: boolean
-  code?: string
-  message?: string
-  text?: string
-  modelId?: string
-  modelLabel?: string
-}
-
-type StoredOffice = {
-  employees: VirtualEmployee[]
-  messages: Record<string, ChatMessage[]>
+type StoredState = {
+  employees: Employee[]
+  tasks: Task[]
 }
 
 type MessageInput = {
@@ -88,43 +66,96 @@ function makeId(prefix: string) {
   return `${prefix}-${random}`
 }
 
-function needsApproval(task: string) {
-  return APPROVAL_PATTERN.test(task)
+function now() {
+  return Date.now()
 }
 
-function toolNameForTask(taskType: TaskType) {
-  if (taskType === 'image') return 'generate_image'
-  if (taskType === 'video') return 'generate_video'
-  if (taskType === 'text') return 'write_text'
-  return 'write_code'
+function resolveModel(modelId: string, skillType: SkillType): ModelOption {
+  const known = getModelOption(modelId)
+  if (known) return known
+
+  return {
+    id: modelId,
+    label: formatGeminiLabel(modelId),
+    provider: modelId.startsWith('deepseek-') ? 'deepseek' : 'gemini',
+    taskTypes: [skillType],
+    description: '',
+  }
 }
 
-function toolStartText(taskType: TaskType, model: ModelOption) {
-  if (taskType === 'image') {
+function buildPrompt(employee: Employee, task: Task) {
+  const parts: string[] = []
+  if (employee.skillName.trim()) parts.push(`Peran: ${employee.skillName.trim()}`)
+  if (employee.skillInstructions.trim()) {
+    parts.push(`Instruksi skill: ${employee.skillInstructions.trim()}`)
+  }
+  parts.push(`Tugas: ${task.instruction.trim()}`)
+
+  if (task.revisions?.length) {
+    if (task.output?.text?.trim()) {
+      parts.push(`Hasil sebelumnya:\n${task.output.text.trim()}`)
+    }
+    const notes = task.revisions
+      .map((revision, index) => `${index + 1}. ${revision.note.trim()}`)
+      .join('\n')
+    parts.push(`Revisi yang diminta pengguna:\n${notes}`)
+    parts.push('Perbaiki hasil sebelumnya sesuai catatan revisi tersebut.')
+  }
+
+  return parts.join('\n\n')
+}
+
+function toolNameForSkill(skillType: SkillType) {
+  if (skillType === 'image') return 'generate_image'
+  if (skillType === 'video') return 'generate_video'
+  if (skillType === 'coding') return 'write_code'
+  return 'write_text'
+}
+
+function toolStartText(skillType: SkillType, model: ModelOption) {
+  if (skillType === 'image') {
     return `Mengirim prompt ke ${model.label} · Gemini sedang membuat gambar...`
   }
-  if (taskType === 'text') {
-    return `Menulis naskah dengan ${model.label}...`
+  if (skillType === 'video') {
+    return `Merender video dengan ${model.label} · proses ini bisa memakan waktu...`
   }
-  return `Merender video dengan ${model.label} · proses ini bisa memakan waktu...`
+  if (skillType === 'coding') {
+    return `Menulis kode dengan ${model.label}...`
+  }
+  return `Menulis teks dengan ${model.label}...`
 }
 
-function buildLiveText(taskType: TaskType, modelLabel: string) {
-  if (taskType === 'image') {
+function toolDoneText(skillType: SkillType) {
+  if (skillType === 'image') return 'generate_image selesai · hasil siap ditinjau.'
+  if (skillType === 'video') return 'generate_video selesai · preview video siap.'
+  if (skillType === 'coding') return 'write_code selesai · kode siap ditinjau.'
+  return 'write_text selesai · naskah siap ditinjau.'
+}
+
+function buildMediaText(skillType: SkillType, modelLabel: string) {
+  if (skillType === 'image') {
     return `Gambar dihasilkan dengan ${modelLabel} melalui Gemini. Pratinjau di bawah bisa dibuka atau diunduh.`
   }
   return `Video dihasilkan dengan ${modelLabel} melalui Gemini. Gunakan kontrol pemutar di bawah untuk melihat hasilnya.`
+}
+
+function activityLabel(activity: TaskActivity, task: Task) {
+  if (activity === 'thinking') return 'Berpikir dan menyusun rencana'
+  if (activity === 'using_tool') return 'Menggunakan tool'
+  if (activity === 'generating') return task.title || 'Membuat hasil'
+  if (activity === 'waiting_approval') return 'Menunggu persetujuan'
+  return task.title || 'Bekerja'
 }
 
 export class OfficeClientSource implements OfficeSource {
   private state: OfficeState = {
     hydrated: false,
     employees: [],
-    messages: {},
+    tasks: [],
   }
 
   private listeners = new Set<() => void>()
-  private timeoutGroups = new Map<string, Set<number>>()
+  private taskTimeouts = new Map<string, Set<number>>()
   private progressIntervals = new Map<string, number>()
   private saveTimer: number | null = null
   private started = false
@@ -143,14 +174,12 @@ export class OfficeClientSource implements OfficeSource {
   start() {
     if (this.started) return
     this.started = true
-
     if (typeof window === 'undefined') return
 
-    let restored: StoredOffice | null = null
-
+    let restored: StoredState | null = null
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY)
-      if (raw) restored = this.restore(JSON.parse(raw) as StoredOffice)
+      if (raw) restored = this.restore(JSON.parse(raw) as StoredState)
     } catch {
       restored = null
     }
@@ -158,281 +187,475 @@ export class OfficeClientSource implements OfficeSource {
     this.state = {
       hydrated: true,
       employees: restored?.employees ?? [],
-      messages: restored?.messages ?? {},
+      tasks: restored?.tasks ?? [],
     }
     this.notify()
+    window.setTimeout(() => this.scheduleSeats(), 50)
+    window.addEventListener('pagehide', () => this.flushSave())
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.flushSave()
+    })
   }
 
   hire(input: HireInput): HireResult {
-    const task = input.task.trim()
-    if (!task) {
-      return { ok: false, reason: 'Instruksi awal belum diisi.' }
-    }
-    if (input.taskType === 'coding') {
-      return {
-        ok: false,
-        reason: 'Integrasi DeepSeek belum aktif. Pilih tugas Gambar atau Video.',
-      }
-    }
-
-    // Slot yang sedang ditinggalkan tetap direservasi sampai avatar keluar.
-    const occupied = new Set(this.state.employees.map((employee) => employee.seatId))
-    const seat = getNextFreeSeat(occupied)
-
-    if (!seat) {
-      return {
-        ok: false,
-        reason: 'Semua 9 slot sudah terisi. Akhiri salah satu sesi untuk membuka slot.',
-      }
-    }
-
-    const now = Date.now()
-    const sessionId = makeId('session')
     const name = input.name.trim() || this.nextName()
-    const role = input.role.trim() || DEFAULT_ROLE[input.taskType]
-    const selectedModel = getModelOption(input.modelId)
-    const model =
-      selectedModel && selectedModel.taskTypes.includes(input.taskType)
-        ? selectedModel
-        : getDefaultModel(input.taskType)
-
-    const employee: VirtualEmployee = {
-      sessionId,
-      name,
-      role,
-      taskType: input.taskType,
-      modelId: model.id,
-      provider: model.provider,
-      seatId: seat.id,
-      seatType: seat.type,
-      status: 'entering',
-      task,
-      currentTask: `Menuju ${seat.label}`,
-      progress: 0,
-      createdAt: now,
-      updatedAt: now,
+    if (!SKILL_TYPES.includes(input.skillType)) {
+      return { ok: false, reason: 'Tipe skill tidak valid.' }
     }
 
-    const firstMessage: ChatMessage = {
-      id: makeId('msg'),
-      role: 'user',
-      kind: 'text',
-      text: task,
-      createdAt: now,
+    const fallback = getDefaultModel(input.skillType)
+    const requested = input.modelId?.trim()
+    const modelId =
+      requested && isLiveModelForTask(requested, input.skillType)
+        ? requested
+        : fallback.id
+    const model = getModelOption(modelId) ?? fallback
+    const provider =
+      model.provider ?? (modelId.startsWith('deepseek-') ? 'deepseek' : 'gemini')
+
+    const time = now()
+    const employee: Employee = {
+      id: makeId('employee'),
+      name,
+      skillType: input.skillType,
+      modelId,
+      provider,
+      skillName: input.skillName.trim() || DEFAULT_ROLE[input.skillType],
+      skillInstructions:
+        input.skillInstructions.trim() || DEFAULT_SKILL_INSTRUCTIONS[input.skillType],
+      appearance: createAppearance(input.appearanceSeed ?? randomAppearanceSeed()),
+      createdAt: time,
+      updatedAt: time,
+    }
+
+    this.setState({ employees: [...this.state.employees, employee] })
+    return { ok: true, employeeId: employee.id }
+  }
+
+  updateEmployeeSkill(
+    employeeId: string,
+    input: { skillName: string; skillInstructions: string },
+  ): TaskActionResult {
+    const employee = this.findEmployee(employeeId)
+    if (!employee) return { ok: false, reason: 'Karyawan tidak ditemukan.' }
+
+    this.patchEmployee(employeeId, {
+      skillName: input.skillName.trim() || employee.skillName,
+      skillInstructions:
+        input.skillInstructions.trim() || DEFAULT_SKILL_INSTRUCTIONS[employee.skillType],
+    })
+    return { ok: true }
+  }
+
+  fireEmployee(employeeId: string) {
+    const employee = this.findEmployee(employeeId)
+    if (!employee) return
+
+    for (const task of this.state.tasks) {
+      if (task.assignedEmployeeId !== employeeId) continue
+      this.clearTaskTimers(task.id)
+
+      if (
+        ACTIVE_TASK_STATUSES.includes(task.status) ||
+        QUEUE_TASK_STATUSES.includes(task.status)
+      ) {
+        this.patchTask(task.id, {
+          assignedEmployeeId: undefined,
+          status: 'backlog',
+          queueOrder: 0,
+          seatId: undefined,
+          activity: null,
+          progress: 0,
+          approval: undefined,
+          error: undefined,
+          output: undefined,
+          revisions: [],
+          messages: [
+            {
+              id: makeId('msg'),
+              role: 'system',
+              kind: 'note',
+              text: 'Task dikembalikan ke backlog karena karyawan dipecat.',
+              createdAt: now(),
+            },
+          ],
+        })
+      }
     }
 
     this.setState({
-      employees: [...this.state.employees, employee],
-      messages: { ...this.state.messages, [sessionId]: [firstMessage] },
-      lastError: undefined,
+      employees: this.state.employees.filter((item) => item.id !== employeeId),
     })
-
-    this.runTask(sessionId, task, input.taskType, model.id)
-
-    return { ok: true, sessionId }
+    this.scheduleSeats()
   }
 
-  sendMessage(sessionId: string, rawText: string) {
-    const text = rawText.trim()
-    const employee = this.findEmployee(sessionId)
-    if (!employee || !text || employee.status === 'left') return
-    if (employee.status === 'waiting_approval') return
-    if (BUSY_STATUSES.includes(employee.status)) return
-
-    this.appendMessage(sessionId, { role: 'user', kind: 'text', text })
-    this.patchEmployee(sessionId, {
-      status: 'thinking',
-      currentTask: 'Membaca instruksi lanjutan',
-      progress: 12,
-      approval: undefined,
-    })
-
-    const model = getModelOption(employee.modelId) ?? getDefaultModel(employee.taskType)
-
-    if (!isLiveModelForTask(model.id, employee.taskType)) {
-      this.failTask(
-        sessionId,
-        employee.taskType === 'coding'
-          ? 'Integrasi DeepSeek untuk Koding belum aktif.'
-          : 'Tidak ada model aktif untuk tugas ini. Periksa pengaturan API key.',
-      )
-      return
+  createTask(input: TaskInput): TaskActionResult {
+    const instruction = input.instruction.trim()
+    if (instruction.length < 5) {
+      return { ok: false, reason: 'Instruksi task minimal 5 karakter.' }
+    }
+    if (!SKILL_TYPES.includes(input.skillType)) {
+      return { ok: false, reason: 'Tipe skill tidak valid.' }
     }
 
-    const isText = employee.taskType === 'text'
+    const time = now()
+    const task: Task = {
+      id: makeId('task'),
+      title:
+        input.title.trim() ||
+        instruction.replace(/\s+/g, ' ').slice(0, 60).trim() ||
+        'Task baru',
+      instruction,
+      skillType: input.skillType,
+      status: 'backlog',
+      queueOrder: 0,
+      activity: null,
+      progress: 0,
+      messages: [],
+      createdAt: time,
+    }
 
-    this.schedule(sessionId, () => {
-      if (!this.isActive(sessionId)) return
-      this.patchEmployee(sessionId, {
-        status: 'generating',
-        currentTask: isText
-          ? `Memperbarui naskah dengan ${model.label}`
-          : `Memperbarui hasil dengan ${model.label}`,
-        progress: 48,
-      })
-      this.appendMessage(sessionId, {
-        role: 'tool',
-        kind: 'tool',
-        toolName: isText
-          ? 'write_text'
-          : employee.taskType === 'image'
-            ? 'generate_image'
-            : 'generate_video',
-        text: toolStartText(employee.taskType, model),
-      })
-      this.startProgress(sessionId, 92, 7)
+    this.setState({ tasks: [...this.state.tasks, task] })
+    return { ok: true, taskId: task.id }
+  }
 
-      const prompt = `${employee.task}\n\nInstruksi lanjutan: ${text}`
-      if (isText) {
-        void this.generateTextLive(sessionId, prompt, model, text)
-      } else {
-        void this.generateLive(sessionId, employee.taskType, prompt, model, text)
+  assignTask(taskId: string, employeeId: string): TaskActionResult {
+    const task = this.findTask(taskId)
+    const employee = this.findEmployee(employeeId)
+    if (!task) return { ok: false, reason: 'Task tidak ditemukan.' }
+    if (!employee) return { ok: false, reason: 'Karyawan tidak ditemukan.' }
+    if (task.skillType !== employee.skillType) {
+      return {
+        ok: false,
+        reason: 'Tipe skill task dan karyawan harus sama.',
       }
-    }, 800)
+    }
+    if (task.status === 'running' || task.status === 'entering') {
+      return { ok: false, reason: 'Task sedang berjalan.' }
+    }
+    if (task.status === 'done') {
+      return { ok: false, reason: 'Task sudah selesai.' }
+    }
+
+    this.clearTaskTimers(taskId)
+    const queueOrder = this.nextQueueOrder(employeeId)
+    this.patchTask(taskId, {
+      assignedEmployeeId: employeeId,
+      status: 'assigned',
+      queueOrder,
+      assignedAt: now(),
+      seatId: undefined,
+      activity: null,
+      progress: 0,
+      approval: undefined,
+      error: undefined,
+      output: undefined,
+      revisions: [],
+      messages: [],
+      finishedAt: undefined,
+    })
+    this.scheduleSeats()
+    return { ok: true, taskId }
   }
 
-  resolveApproval(sessionId: string, approved: boolean) {
-    const employee = this.findEmployee(sessionId)
-    if (!employee?.approval) return
-
-    this.patchEmployee(sessionId, {
-      status: 'thinking',
-      currentTask: approved ? 'Mengirim hasil kerja' : 'Membatalkan pengiriman',
+  unassignTask(taskId: string) {
+    const task = this.findTask(taskId)
+    if (!task) return
+    this.clearTaskTimers(taskId)
+    this.patchTask(taskId, {
+      assignedEmployeeId: undefined,
+      status: 'backlog',
+      queueOrder: 0,
+      seatId: undefined,
+      activity: null,
+      progress: 0,
       approval: undefined,
-      progress: approved ? 96 : 100,
+      error: undefined,
+      output: undefined,
+      revisions: [],
+      messages: [
+        {
+          id: makeId('msg'),
+          role: 'system',
+          kind: 'note',
+          text: 'Task dilepas dari karyawan dan kembali ke backlog.',
+          createdAt: now(),
+        },
+      ],
     })
+    this.scheduleSeats()
+  }
 
-    this.appendMessage(sessionId, {
-      role: 'tool',
-      kind: 'tool',
-      toolName: 'send_email',
-      text: approved
-        ? 'Pengiriman disetujui. Mengirim hasil ke tim marketing.'
-        : 'Pengiriman ditolak oleh pengguna.',
+  cancelTask(taskId: string) {
+    const task = this.findTask(taskId)
+    if (!task) return
+    const employeeId = task.assignedEmployeeId
+    const seatId = task.seatId
+    this.clearTaskTimers(taskId)
+    this.patchTask(taskId, {
+      status: 'cancelled',
+      assignedEmployeeId: undefined,
+      queueOrder: 0,
+      seatId: undefined,
+      activity: null,
+      progress: 0,
+      approval: undefined,
+      error: undefined,
+      finishedAt: now(),
     })
+    if (seatId) {
+      this.startNextForEmployee(employeeId, seatId, taskId)
+    } else {
+      this.scheduleSeats()
+    }
+  }
 
-    this.schedule(sessionId, () => {
-      if (!this.isActive(sessionId)) return
-      this.clearProgress(sessionId)
-      this.patchEmployee(sessionId, {
-        status: 'done',
-        currentTask: 'Selesai',
-        progress: 100,
+  retryTask(taskId: string) {
+    const task = this.findTask(taskId)
+    if (!task || (task.status !== 'error' && task.status !== 'cancelled')) return
+
+    const employee = task.assignedEmployeeId
+      ? this.findEmployee(task.assignedEmployeeId)
+      : undefined
+
+    if (employee && employee.skillType === task.skillType) {
+      this.clearTaskTimers(taskId)
+      this.patchTask(taskId, {
+        status: 'assigned',
+        queueOrder: this.nextQueueOrder(employee.id),
+        assignedEmployeeId: employee.id,
+        assignedAt: now(),
+        seatId: undefined,
+        activity: null,
+        progress: 0,
         error: undefined,
+        approval: undefined,
+        output: undefined,
+        messages: [],
+        finishedAt: undefined,
       })
-      this.appendMessage(sessionId, {
-        role: 'assistant',
-        kind: approved ? 'text' : 'note',
-        text: approved
-          ? 'Hasil sudah dikirim ke tim marketing. Saya juga menyimpan salinan ringkasan di dokumen sesi ini.'
-          : 'Pengiriman dibatalkan. Hasil tetap tersimpan di sesi ini dan bisa ditinjau kembali kapan saja.',
+    } else {
+      this.patchTask(taskId, {
+        status: 'backlog',
+        assignedEmployeeId: undefined,
+        queueOrder: 0,
+        seatId: undefined,
+        activity: null,
+        progress: 0,
+        error: undefined,
+        approval: undefined,
+        output: undefined,
+        messages: [],
+        finishedAt: undefined,
       })
-    }, 1600)
+    }
+    this.scheduleSeats()
   }
 
-  endSession(sessionId: string) {
-    const employee = this.findEmployee(sessionId)
-    if (!employee) return
+  approveTask(taskId: string): TaskActionResult {
+    const task = this.findTask(taskId)
+    if (!task) return { ok: false, reason: 'Task tidak ditemukan.' }
+    if (task.status !== 'review') {
+      return { ok: false, reason: 'Task belum menunggu ACC.' }
+    }
 
-    this.clearSessionTimers(sessionId)
-    this.patchEmployee(sessionId, {
-      status: 'left',
-      currentTask: 'Keluar kantor',
-      approval: undefined,
+    this.appendMessage(taskId, {
+      role: 'system',
+      kind: 'note',
+      text: 'Hasil disetujui pengguna (ACC).',
+    })
+    this.finishTask(taskId)
+    return { ok: true, taskId }
+  }
+
+  requestRevision(taskId: string, note: string): TaskActionResult {
+    const task = this.findTask(taskId)
+    if (!task) return { ok: false, reason: 'Task tidak ditemukan.' }
+    if (task.status !== 'review') {
+      return { ok: false, reason: 'Task belum menunggu ACC.' }
+    }
+
+    const trimmed = note.trim()
+    if (trimmed.length < 3) {
+      return { ok: false, reason: 'Catatan revisi minimal 3 karakter.' }
+    }
+
+    const employee = task.assignedEmployeeId
+      ? this.findEmployee(task.assignedEmployeeId)
+      : undefined
+    if (!employee) {
+      return { ok: false, reason: 'Karyawan untuk task ini tidak tersedia.' }
+    }
+
+    const revision = {
+      id: makeId('revision'),
+      note: trimmed,
+      createdAt: now(),
+    }
+
+    this.appendMessage(taskId, {
+      role: 'user',
+      kind: 'note',
+      text: `Revisi: ${trimmed}`,
     })
 
-    this.schedule(sessionId, () => {
-      const employees = this.state.employees.filter((item) => item.sessionId !== sessionId)
-      const messages = { ...this.state.messages }
-      delete messages[sessionId]
-      this.setState({ employees, messages })
-    }, 1500)
+    this.patchTask(taskId, {
+      status: task.seatId ? 'running' : 'assigned',
+      activity: task.seatId ? 'thinking' : null,
+      progress: task.seatId ? 4 : 0,
+      startedAt: task.seatId ? now() : undefined,
+      assignedAt: task.seatId ? task.assignedAt : now(),
+      finishedAt: undefined,
+      error: undefined,
+      approval: undefined,
+      revisions: [...(task.revisions ?? []), revision],
+      ...(task.seatId ? {} : { queueOrder: this.nextQueueOrder(employee.id) }),
+    })
+
+    if (task.seatId) {
+      this.scheduleTask(
+        taskId,
+        () => {
+          const current = this.findTask(taskId)
+          if (!current || current.status !== 'running') return
+          void this.runTaskGeneration(taskId)
+        },
+        700,
+      )
+    } else {
+      this.scheduleSeats()
+    }
+
+    return { ok: true, taskId }
   }
 
   reset() {
     this.clearAllTimers()
-    this.state = { hydrated: true, employees: [], messages: {} }
+    this.state = { hydrated: true, employees: [], tasks: [] }
     this.notify()
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(STORAGE_KEY)
     }
   }
 
-  private runTask(
-    sessionId: string,
-    task: string,
-    taskType: TaskType,
-    modelId: string,
-  ) {
-    const model = getModelOption(modelId) ?? getDefaultModel(taskType)
-    const live = isLiveModelForTask(model.id, taskType)
-
-    if (!live) {
-      this.schedule(sessionId, () => {
-        this.failTask(
-          sessionId,
-          taskType === 'coding'
-            ? 'Integrasi DeepSeek untuk Koding belum aktif.'
-            : 'Tidak ada model aktif untuk tugas ini. Periksa pengaturan API key.',
+  private scheduleSeats() {
+    const active = new Set(
+      this.state.tasks
+        .filter(
+          (task) => ACTIVE_TASK_STATUSES.includes(task.status) && Boolean(task.seatId),
         )
-      }, 1200)
+        .map((task) => task.seatId as string),
+    )
+
+    // Task yang menunggu ACC tetap memegang bangku. Setelah reload atau
+    // perubahan state, kembalikan mereka ke bangku sebelum mengisi task baru.
+    for (const task of this.state.tasks) {
+      if (task.status !== 'review' || task.seatId) continue
+      const seat = getNextFreeSeat(active)
+      if (!seat) break
+      active.add(seat.id)
+      this.patchTask(task.id, { seatId: seat.id })
+    }
+
+    const candidates: Array<{ employee: Employee; task: Task }> = []
+
+    for (const employee of this.state.employees) {
+      const tasks = this.employeeTasks(employee.id)
+      if (tasks.some((task) => ACTIVE_TASK_STATUSES.includes(task.status))) continue
+
+      const first = tasks
+        .filter((task) => QUEUE_TASK_STATUSES.includes(task.status))
+        .sort((a, b) => a.queueOrder - b.queueOrder || a.createdAt - b.createdAt)[0]
+
+      if (!first) continue
+      candidates.push({ employee, task: first })
+    }
+
+    candidates.sort(
+      (a, b) =>
+        (a.task.assignedAt ?? a.task.createdAt) -
+          (b.task.assignedAt ?? b.task.createdAt) ||
+        a.employee.createdAt - b.employee.createdAt,
+    )
+
+    for (const { task } of candidates) {
+      if (task.seatId) {
+        this.patchTask(task.id, { seatId: undefined })
+      }
+
+      const freeSeat = getNextFreeSeat(active)
+      if (!freeSeat) {
+        if (task.status !== 'waiting_seat') {
+          this.patchTask(task.id, { status: 'waiting_seat' })
+        }
+        continue
+      }
+
+      active.add(freeSeat.id)
+      this.patchTask(task.id, {
+        status: 'entering',
+        seatId: freeSeat.id,
+        activity: 'thinking',
+        progress: 2,
+        startedAt: now(),
+      })
+      this.scheduleTask(
+        task.id,
+        () => {
+          const current = this.findTask(task.id)
+          if (!current || current.status !== 'entering') return
+          this.patchTask(task.id, {
+            status: 'running',
+            activity: 'thinking',
+            progress: 4,
+          })
+          void this.runTaskGeneration(task.id)
+        },
+        1200,
+      )
+    }
+  }
+
+  private async runTaskGeneration(taskId: string) {
+    const task = this.findTask(taskId)
+    if (!task || task.status !== 'running') return
+    const employee = task.assignedEmployeeId
+      ? this.findEmployee(task.assignedEmployeeId)
+      : undefined
+    if (!employee) {
+      this.failTask(taskId, 'Karyawan tidak ditemukan.')
       return
     }
 
-    const isText = taskType === 'text'
+    const model = resolveModel(employee.modelId, employee.skillType)
+    if (!isLiveModelForTask(model.id, employee.skillType)) {
+      this.failTask(
+        taskId,
+        'Model karyawan tidak mendukung tipe skill ini. Periksa model atau API key.',
+      )
+      return
+    }
 
-    this.schedule(sessionId, () => {
-      if (!this.isActive(sessionId)) return
-      this.patchEmployee(sessionId, {
-        status: 'thinking',
-        currentTask: THINKING_TASK[taskType],
-        progress: 4,
-      })
-    }, 1300)
-
-    this.schedule(sessionId, () => {
-      if (!this.isActive(sessionId)) return
-      this.patchEmployee(sessionId, {
-        status: 'generating',
-        currentTask: isText
-          ? `Menulis naskah dengan ${model.label}`
-          : taskType === 'image'
-            ? `Menghubungi ${model.label}`
-            : `Merender video dengan ${model.label}`,
-        progress: 12,
-      })
-      this.appendMessage(sessionId, {
-        role: 'tool',
-        kind: 'tool',
-        toolName: isText
-          ? 'write_text'
-          : taskType === 'image'
-            ? 'generate_image'
-            : 'generate_video',
-        text: toolStartText(taskType, model),
-      })
-      this.startProgress(sessionId, 92, 6)
-
-      this.schedule(sessionId, () => {
-        if (!this.isActive(sessionId)) return
-        if (isText) {
-          void this.generateTextLive(sessionId, task, model, task)
-        } else {
-          void this.generateLive(sessionId, taskType, task, model, task)
-        }
-      }, 600)
-    }, 2500)
+    if (employee.skillType === 'image' || employee.skillType === 'video') {
+      await this.runMediaTask(task, employee, model)
+    } else {
+      await this.runTextTask(task, employee, model)
+    }
   }
 
-  private async generateLive(
-    sessionId: string,
-    taskType: TaskType,
-    prompt: string,
-    model: ModelOption,
-    approvalSource: string,
-  ) {
-    const employee = this.findEmployee(sessionId)
-    if (!employee || !this.isActive(sessionId)) return
+  private async runMediaTask(task: Task, employee: Employee, model: ModelOption) {
+    const prompt = buildPrompt(employee, task)
+    this.patchTask(task.id, {
+      activity: 'generating',
+      progress: 12,
+    })
+    this.appendMessage(task.id, {
+      role: 'tool',
+      kind: 'tool',
+      toolName: toolNameForSkill(employee.skillType),
+      text: toolStartText(employee.skillType, model),
+    })
+    this.startProgress(task.id, 92, 6)
 
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 4 * 60 * 1000)
@@ -442,61 +665,83 @@ export class OfficeClientSource implements OfficeSource {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sessionId,
-          taskType,
+          taskType: employee.skillType,
           modelId: model.id,
           prompt,
+          sessionId: task.id,
         }),
         signal: controller.signal,
       })
-      const payload = (await response.json().catch(() => ({}))) as GenerateResponse
-
-      if (!this.isActive(sessionId)) return
-
-      if (!response.ok || !payload.ok) {
-        throw new Error(payload.message || 'Gemini gagal membuat hasil.')
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean
+        message?: string
+        url?: string
+        mimeType?: string
+        modelLabel?: string
       }
 
-      if (!payload.url) {
-        throw new Error('Gemini tidak mengembalikan file hasil.')
+      const current = this.findTask(task.id)
+      if (!current || current.status !== 'running') return
+
+      if (!response.ok || !payload.ok || !payload.url) {
+        throw new Error(payload.message || 'Gagal membuat media.')
       }
 
-      const result: TaskResult = {
-        kind: taskType === 'image' ? 'image' : 'video',
-        text: buildLiveText(taskType, payload.modelLabel || model.label),
+      const output: TaskOutput = {
+        kind: employee.skillType === 'image' ? 'image' : 'video',
+        text: buildMediaText(employee.skillType, payload.modelLabel || model.label),
         assetUrl: payload.url,
         mimeType: payload.mimeType,
         modelId: model.id,
         live: true,
       }
 
-      if (needsApproval(approvalSource)) {
-        this.requestApproval(sessionId, taskType, result)
-      } else {
-        this.finishTask(sessionId, taskType, result)
-      }
+      this.appendMessage(task.id, {
+        role: 'tool',
+        kind: 'tool',
+        toolName: toolNameForSkill(employee.skillType),
+        text: toolDoneText(employee.skillType),
+      })
+      this.appendMessage(task.id, {
+        role: 'assistant',
+        kind: output.kind,
+        text: output.text,
+        assetUrl: output.assetUrl,
+        mimeType: output.mimeType,
+        modelId: output.modelId,
+        live: output.live,
+      })
+      this.patchTask(task.id, { output })
+
+      this.requestReview(task.id)
     } catch (error) {
-      if (!this.isActive(sessionId)) return
+      const current = this.findTask(task.id)
+      if (!current || current.status !== 'running') return
       const message =
         error instanceof DOMException && error.name === 'AbortError'
-          ? 'Waktu generate habis (4 menit). Coba lagi dengan prompt yang lebih singkat.'
+          ? 'Waktu generate habis (4 menit). Coba lagi.'
           : error instanceof Error
             ? error.message
-            : 'Terjadi kesalahan saat menghubungi Gemini.'
-      this.failTask(sessionId, message)
+            : 'Terjadi kesalahan saat membuat media.'
+      this.failTask(task.id, message)
     } finally {
       window.clearTimeout(timeout)
     }
   }
 
-  private async generateTextLive(
-    sessionId: string,
-    prompt: string,
-    model: ModelOption,
-    approvalSource: string,
-  ) {
-    const employee = this.findEmployee(sessionId)
-    if (!employee || !this.isActive(sessionId)) return
+  private async runTextTask(task: Task, employee: Employee, model: ModelOption) {
+    const prompt = buildPrompt(employee, task)
+    this.patchTask(task.id, {
+      activity: 'generating',
+      progress: 12,
+    })
+    this.appendMessage(task.id, {
+      role: 'tool',
+      kind: 'tool',
+      toolName: toolNameForSkill(employee.skillType),
+      text: toolStartText(employee.skillType, model),
+    })
+    this.startProgress(task.id, 92, 7)
 
     const controller = new AbortController()
     const timeout = window.setTimeout(() => controller.abort(), 4 * 60 * 1000)
@@ -506,182 +751,244 @@ export class OfficeClientSource implements OfficeSource {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          taskType: 'text',
+          taskType: employee.skillType,
           modelId: model.id,
           prompt,
-          sessionId,
+          instructions: employee.skillInstructions,
+          sessionId: task.id,
         }),
         signal: controller.signal,
       })
-      const payload = (await response.json().catch(() => ({}))) as TextResponse
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean
+        message?: string
+        text?: string
+        modelLabel?: string
+      }
 
-      if (!this.isActive(sessionId)) return
+      const current = this.findTask(task.id)
+      if (!current || current.status !== 'running') return
 
       if (!response.ok || !payload.ok) {
         throw new Error(payload.message || 'Gagal membuat teks.')
       }
-
       const text = typeof payload.text === 'string' ? payload.text.trim() : ''
-      if (!text) {
-        throw new Error('Model tidak mengembalikan teks.')
-      }
+      if (!text) throw new Error('Model tidak mengembalikan teks.')
 
-      const result: TaskResult = {
-        kind: 'document',
+      const output: TaskOutput = {
+        kind: employee.skillType === 'coding' ? 'code' : 'document',
         text,
         modelId: model.id,
         live: true,
       }
 
-      if (needsApproval(approvalSource)) {
-        this.requestApproval(sessionId, 'text', result)
-      } else {
-        this.finishTask(sessionId, 'text', result)
-      }
+      this.appendMessage(task.id, {
+        role: 'tool',
+        kind: 'tool',
+        toolName: toolNameForSkill(employee.skillType),
+        text: toolDoneText(employee.skillType),
+      })
+      this.appendMessage(task.id, {
+        role: 'assistant',
+        kind: output.kind,
+        text: output.text,
+        modelId: output.modelId,
+        live: output.live,
+      })
+      this.patchTask(task.id, { output })
+
+      this.requestReview(task.id)
     } catch (error) {
-      if (!this.isActive(sessionId)) return
+      const current = this.findTask(task.id)
+      if (!current || current.status !== 'running') return
       const message =
         error instanceof DOMException && error.name === 'AbortError'
-          ? 'Waktu generate teks habis (4 menit). Coba prompt yang lebih singkat.'
+          ? 'Waktu generate teks habis (4 menit). Coba lagi.'
           : error instanceof Error
             ? error.message
             : 'Terjadi kesalahan saat membuat teks.'
-      this.failTask(sessionId, message)
+      this.failTask(task.id, message)
     } finally {
       window.clearTimeout(timeout)
     }
   }
 
-  private failTask(sessionId: string, message: string) {
-    this.clearProgress(sessionId)
-    this.patchEmployee(sessionId, {
-      status: 'error',
-      currentTask: 'Gagal membuat hasil',
-      progress: 100,
-      approval: undefined,
-      error: message,
-    })
-    this.appendMessage(sessionId, {
-      role: 'assistant',
-      kind: 'note',
-      text: `Gagal membuat hasil: ${message}`,
-    })
-  }
-
-  private finishTask(sessionId: string, taskType: TaskType, result: TaskResult) {
-    this.clearProgress(sessionId)
-    this.patchEmployee(sessionId, {
-      status: 'done',
-      currentTask: 'Selesai',
+  private requestReview(taskId: string) {
+    this.clearProgress(taskId)
+    this.patchTask(taskId, {
+      status: 'review',
+      activity: null,
       progress: 100,
       approval: undefined,
       error: undefined,
     })
-    this.appendMessage(sessionId, {
-      role: 'tool',
-      kind: 'tool',
-      toolName: toolNameForTask(taskType),
-      text: TOOL_DONE[taskType],
-    })
-    this.appendMessage(sessionId, {
-      role: 'assistant',
-      kind: result.kind,
-      text: result.text,
-      assetUrl: result.assetUrl,
-      mimeType: result.mimeType,
-      modelId: result.modelId,
-      live: result.live,
+    this.appendMessage(taskId, {
+      role: 'system',
+      kind: 'note',
+      text: 'Hasil siap ditinjau. Karyawan menunggu ACC atau catatan revisi dari pengguna.',
     })
   }
 
-  private requestApproval(sessionId: string, taskType: TaskType, result: TaskResult) {
-    this.clearProgress(sessionId)
-    this.appendMessage(sessionId, {
-      role: 'tool',
-      kind: 'tool',
-      toolName: toolNameForTask(taskType),
-      text: TOOL_DONE[taskType],
-    })
-    this.appendMessage(sessionId, {
-      role: 'assistant',
-      kind: result.kind,
-      text: result.text,
-      assetUrl: result.assetUrl,
-      mimeType: result.mimeType,
-      modelId: result.modelId,
-      live: result.live,
-    })
-    const approval: ApprovalRequest = {
-      id: makeId('approval'),
-      prompt: 'Izinkan pengiriman hasil?',
-      detail: 'Tool send_email akan mengirim hasil kerja ke email tim marketing.',
-      createdAt: Date.now(),
-    }
-    this.patchEmployee(sessionId, {
-      status: 'waiting_approval',
-      currentTask: 'Menunggu persetujuan pengiriman',
+  private finishTask(taskId: string) {
+    this.clearProgress(taskId)
+    this.patchTask(taskId, {
+      status: 'done',
+      activity: null,
       progress: 100,
-      approval,
+      approval: undefined,
+      error: undefined,
+      finishedAt: now(),
     })
-    this.appendMessage(sessionId, {
-      role: 'tool',
-      kind: 'tool',
-      toolName: 'send_email',
-      text: 'Menunggu persetujuan sebelum mengirim hasil.',
-    })
+    this.continueAfterTask(taskId)
   }
 
-  private startProgress(sessionId: string, max: number, step: number) {
-    this.clearProgress(sessionId)
+  private failTask(taskId: string, message: string) {
+    this.clearProgress(taskId)
+    this.patchTask(taskId, {
+      status: 'error',
+      activity: null,
+      progress: 100,
+      approval: undefined,
+      error: message,
+      finishedAt: now(),
+    })
+    this.appendMessage(taskId, {
+      role: 'assistant',
+      kind: 'note',
+      text: `Task gagal: ${message}`,
+    })
+    this.continueAfterTask(taskId)
+  }
+
+  private continueAfterTask(taskId: string) {
+    const current = this.findTask(taskId)
+    if (!current) {
+      this.scheduleSeats()
+      return
+    }
+    this.startNextForEmployee(
+      current.assignedEmployeeId,
+      current.seatId,
+      current.id,
+    )
+  }
+
+  private startNextForEmployee(
+    employeeId: string | undefined,
+    seatId: string | undefined,
+    finishedTaskId?: string,
+  ) {
+    if (!employeeId) {
+      if (finishedTaskId && seatId) {
+        this.patchTask(finishedTaskId, { seatId: undefined })
+      }
+      this.scheduleSeats()
+      return
+    }
+
+    const next = this.employeeTasks(employeeId)
+      .filter((task) => QUEUE_TASK_STATUSES.includes(task.status))
+      .sort((a, b) => a.queueOrder - b.queueOrder || a.createdAt - b.createdAt)[0]
+
+    if (next && seatId) {
+      if (finishedTaskId) this.patchTask(finishedTaskId, { seatId: undefined })
+      this.patchTask(next.id, {
+        status: 'running',
+        seatId,
+        activity: 'thinking',
+        progress: 4,
+        startedAt: now(),
+      })
+      this.scheduleTask(
+        next.id,
+        () => {
+          const task = this.findTask(next.id)
+          if (!task || task.status !== 'running') return
+          void this.runTaskGeneration(next.id)
+        },
+        500,
+      )
+      return
+    }
+
+    if (finishedTaskId && seatId) {
+      this.patchTask(finishedTaskId, { seatId: undefined })
+    }
+    this.scheduleSeats()
+  }
+
+  private startProgress(taskId: string, max: number, step: number) {
+    this.clearProgress(taskId)
     const interval = window.setInterval(() => {
-      const employee = this.findEmployee(sessionId)
+      const task = this.findTask(taskId)
       if (
-        !employee ||
-        !['generating', 'using_tool'].includes(employee.status) ||
-        employee.progress >= max
+        !task ||
+        task.status !== 'running' ||
+        !['thinking', 'using_tool', 'generating'].includes(task.activity ?? '') ||
+        task.progress >= max
       ) {
-        this.clearProgress(sessionId)
+        this.clearProgress(taskId)
         return
       }
-      this.patchEmployee(sessionId, {
-        progress: Math.min(max, employee.progress + step + Math.round(Math.random() * 3)),
+      this.patchTask(taskId, {
+        progress: Math.min(max, task.progress + step + Math.round(Math.random() * 3)),
       })
     }, 340)
-    this.progressIntervals.set(sessionId, interval)
+    this.progressIntervals.set(taskId, interval)
   }
 
-  private patchEmployee(sessionId: string, patch: Partial<VirtualEmployee>) {
+  private appendMessage(taskId: string, input: MessageInput) {
+    const message: ChatMessage = {
+      id: makeId('msg'),
+      createdAt: now(),
+      ...input,
+    }
+    this.setState({
+      tasks: this.state.tasks.map((task) =>
+        task.id === taskId
+          ? { ...task, messages: [...task.messages, message] }
+          : task,
+      ),
+    })
+  }
+
+  private patchTask(taskId: string, patch: Partial<Task>) {
+    let changed = false
+    const tasks = this.state.tasks.map((task) => {
+      if (task.id !== taskId) return task
+      changed = true
+      return { ...task, ...patch }
+    })
+    if (changed) this.setState({ tasks })
+  }
+
+  private patchEmployee(employeeId: string, patch: Partial<Employee>) {
     let changed = false
     const employees = this.state.employees.map((employee) => {
-      if (employee.sessionId !== sessionId) return employee
+      if (employee.id !== employeeId) return employee
       changed = true
-      return { ...employee, ...patch, updatedAt: Date.now() }
+      return { ...employee, ...patch, updatedAt: now() }
     })
     if (changed) this.setState({ employees })
   }
 
-  private appendMessage(sessionId: string, input: MessageInput) {
-    const message: ChatMessage = {
-      id: makeId('msg'),
-      createdAt: Date.now(),
-      ...input,
-    }
-    this.setState({
-      messages: {
-        ...this.state.messages,
-        [sessionId]: [...(this.state.messages[sessionId] ?? []), message],
-      },
-    })
+  private findEmployee(employeeId: string) {
+    return this.state.employees.find((employee) => employee.id === employeeId)
   }
 
-  private findEmployee(sessionId: string) {
-    return this.state.employees.find((employee) => employee.sessionId === sessionId)
+  private findTask(taskId: string) {
+    return this.state.tasks.find((task) => task.id === taskId)
   }
 
-  private isActive(sessionId: string) {
-    const employee = this.findEmployee(sessionId)
-    if (!employee) return false
-    return employee.status !== 'left'
+  private employeeTasks(employeeId: string) {
+    return this.state.tasks
+      .filter((task) => task.assignedEmployeeId === employeeId)
+      .sort((a, b) => a.queueOrder - b.queueOrder || a.createdAt - b.createdAt)
+  }
+
+  private nextQueueOrder(employeeId: string) {
+    const orders = this.employeeTasks(employeeId).map((task) => task.queueOrder)
+    return orders.length > 0 ? Math.max(...orders) + 1 : 1
   }
 
   private nextName() {
@@ -691,38 +998,38 @@ export class OfficeClientSource implements OfficeSource {
     return `Karyawan ${this.state.employees.length + 1}`
   }
 
-  private schedule(sessionId: string, callback: () => void, delay: number) {
+  private scheduleTask(taskId: string, callback: () => void, delay: number) {
     const timeout = window.setTimeout(() => {
-      this.timeoutGroups.get(sessionId)?.delete(timeout)
+      this.taskTimeouts.get(taskId)?.delete(timeout)
       callback()
     }, delay)
-    const group = this.timeoutGroups.get(sessionId) ?? new Set<number>()
+    const group = this.taskTimeouts.get(taskId) ?? new Set<number>()
     group.add(timeout)
-    this.timeoutGroups.set(sessionId, group)
+    this.taskTimeouts.set(taskId, group)
   }
 
-  private clearProgress(sessionId: string) {
-    const interval = this.progressIntervals.get(sessionId)
+  private clearProgress(taskId: string) {
+    const interval = this.progressIntervals.get(taskId)
     if (interval) {
       window.clearInterval(interval)
-      this.progressIntervals.delete(sessionId)
+      this.progressIntervals.delete(taskId)
     }
   }
 
-  private clearSessionTimers(sessionId: string) {
-    this.clearProgress(sessionId)
-    const group = this.timeoutGroups.get(sessionId)
+  private clearTaskTimers(taskId: string) {
+    this.clearProgress(taskId)
+    const group = this.taskTimeouts.get(taskId)
     if (group) {
       group.forEach((timeout) => window.clearTimeout(timeout))
-      this.timeoutGroups.delete(sessionId)
+      this.taskTimeouts.delete(taskId)
     }
   }
 
   private clearAllTimers() {
-    this.timeoutGroups.forEach((group) => {
+    this.taskTimeouts.forEach((group) => {
       group.forEach((timeout) => window.clearTimeout(timeout))
     })
-    this.timeoutGroups.clear()
+    this.taskTimeouts.clear()
     this.progressIntervals.forEach((interval) => window.clearInterval(interval))
     this.progressIntervals.clear()
     if (this.saveTimer) {
@@ -731,45 +1038,91 @@ export class OfficeClientSource implements OfficeSource {
     }
   }
 
-  private restore(raw: StoredOffice): StoredOffice {
+  private restore(raw: StoredState): StoredState {
     const employees = Array.isArray(raw.employees)
       ? raw.employees
-          .filter((employee) => employee && typeof employee.sessionId === 'string')
-          .map((employee) => {
-            if (employee.status === 'left') return null
-            const selected = getModelOption(employee.modelId)
-            const model =
-              selected && selected.taskTypes.includes(employee.taskType)
-                ? selected
-                : getDefaultModel(employee.taskType)
-            const normalized: VirtualEmployee = {
-              ...employee,
-              modelId: model.id,
-              provider: model.provider,
-            }
-            if (
-              ['entering', 'thinking', 'using_tool', 'generating'].includes(normalized.status)
-            ) {
-              return {
-                ...normalized,
-                status: 'done' as const,
-                currentTask: 'Dipulihkan setelah reload',
-                progress: 100,
-                error: undefined,
-                updatedAt: Date.now(),
-              }
-            }
-            const seat = getSeat(normalized.seatId)
-            if (!seat) return null
-            return normalized
-          })
-          .filter((employee): employee is VirtualEmployee => employee !== null)
+          .filter(
+            (employee) =>
+              employee &&
+              typeof employee.id === 'string' &&
+              SKILL_TYPES.includes(employee.skillType),
+          )
+          .map((employee) => ({
+            ...employee,
+            appearance:
+              employee.appearance ?? createAppearance(randomAppearanceSeed()),
+            skillInstructions:
+              employee.skillInstructions ||
+              DEFAULT_SKILL_INSTRUCTIONS[employee.skillType],
+            skillName: employee.skillName || DEFAULT_ROLE[employee.skillType],
+          }))
       : []
 
-    const messages =
-      raw.messages && typeof raw.messages === 'object' ? raw.messages : {}
+    const employeeIds = new Set(employees.map((employee) => employee.id))
 
-    return { employees, messages }
+    const tasks = Array.isArray(raw.tasks)
+      ? raw.tasks
+          .filter((task) => task && typeof task.id === 'string')
+          .map((task): Task => {
+            const assigned = task.assignedEmployeeId
+            const assignedExists = assigned ? employeeIds.has(assigned) : false
+
+            if (task.status === 'waiting_approval') {
+              return {
+                ...task,
+                status: 'review',
+                seatId: undefined,
+                activity: null,
+                progress: 100,
+                approval: undefined,
+                assignedEmployeeId: assignedExists ? assigned : undefined,
+              }
+            }
+
+            if (
+              task.status === 'entering' ||
+              task.status === 'running'
+            ) {
+              return {
+                ...task,
+                status: 'error',
+                error: 'Task terputus karena halaman dimuat ulang. Silakan retry.',
+                seatId: undefined,
+                activity: null,
+                progress: 100,
+                approval: undefined,
+                assignedEmployeeId: assignedExists ? assigned : undefined,
+                finishedAt: now(),
+              }
+            }
+
+            const isTerminal =
+              task.status === 'done' ||
+              task.status === 'error' ||
+              task.status === 'cancelled'
+
+            if (!assignedExists && assigned && !isTerminal) {
+              return {
+                ...task,
+                status: 'backlog',
+                assignedEmployeeId: undefined,
+                queueOrder: 0,
+                seatId: undefined,
+                activity: null,
+                progress: 0,
+                approval: undefined,
+              }
+            }
+
+            return {
+              ...task,
+              seatId: undefined,
+              activity: null,
+            }
+          })
+      : []
+
+    return { employees, tasks }
   }
 
   private setState(patch: Partial<OfficeState>) {
@@ -787,16 +1140,29 @@ export class OfficeClientSource implements OfficeSource {
     if (this.saveTimer) window.clearTimeout(this.saveTimer)
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null
-      try {
-        const payload: StoredOffice = {
-          employees: this.state.employees,
-          messages: this.state.messages,
-        }
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
-      } catch {
-        // localStorage bisa penuh atau diblokir; UI tetap berjalan.
-      }
+      this.persist()
     }, 140)
+  }
+
+  private flushSave() {
+    if (this.saveTimer) {
+      window.clearTimeout(this.saveTimer)
+      this.saveTimer = null
+    }
+    this.persist()
+  }
+
+  private persist() {
+    if (typeof window === 'undefined' || !this.state.hydrated) return
+    try {
+      const payload: StoredState = {
+        employees: this.state.employees,
+        tasks: this.state.tasks,
+      }
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+    } catch {
+      // localStorage bisa penuh/diblokir; UI tetap berjalan.
+    }
   }
 }
 

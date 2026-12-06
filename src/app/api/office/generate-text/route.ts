@@ -1,16 +1,17 @@
 import { NextResponse } from 'next/server'
 import { DeepSeekGenerationError, generateDeepSeekText } from '@/lib/deepseek'
 import { GeminiGenerationError, generateGeminiText } from '@/lib/gemini'
-import { getModelOption } from '@/office/models'
+import { getModelOption, isGeminiModelForTask } from '@/office/models'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 type Body = {
-  taskType?: string
+  taskType?: 'text' | 'coding'
   modelId?: string
   prompt?: string
+  instructions?: string
   sessionId?: string
 }
 
@@ -26,17 +27,25 @@ export async function POST(request: Request) {
     )
   }
 
-  if (body.taskType !== 'text') {
+  if (body.taskType !== 'text' && body.taskType !== 'coding') {
     return NextResponse.json(
-      { ok: false, code: 'INVALID_TASK', message: 'Jenis tugas harus text.' },
+      { ok: false, code: 'INVALID_TASK', message: 'Jenis tugas harus text atau coding.' },
       { status: 400 },
     )
   }
 
-  const model = getModelOption(body.modelId)
-  if (!model || !model.taskTypes.includes('text')) {
+  const taskType = body.taskType
+  const modelId = body.modelId
+  const knownModel = getModelOption(modelId)
+  const isGemini = Boolean(modelId && isGeminiModelForTask(modelId, taskType))
+  const isDeepSeek = Boolean(
+    knownModel?.provider === 'deepseek' &&
+      knownModel.taskTypes.includes(taskType),
+  )
+
+  if (!modelId || (!isGemini && !isDeepSeek)) {
     return NextResponse.json(
-      { ok: false, code: 'INVALID_MODEL', message: 'Model tidak mendukung tugas Teks.' },
+      { ok: false, code: 'INVALID_MODEL', message: 'Model tidak mendukung tugas ini.' },
       { status: 400 },
     )
   }
@@ -55,20 +64,12 @@ export async function POST(request: Request) {
     )
   }
 
-  try {
-    const result =
-      model.provider === 'gemini'
-        ? await generateGeminiText({ modelId: model.id, prompt })
-        : model.provider === 'deepseek'
-          ? await generateDeepSeekText({ modelId: model.id, prompt })
-          : null
+  const instructions = body.instructions?.trim().slice(0, 4000) || undefined
 
-    if (!result) {
-      return NextResponse.json(
-        { ok: false, code: 'INVALID_PROVIDER', message: 'Provider tidak didukung.' },
-        { status: 400 },
-      )
-    }
+  try {
+    const result = isGemini
+      ? await generateGeminiText({ modelId, prompt, taskType, instructions })
+      : await generateDeepSeekText({ modelId, prompt, taskType, instructions })
 
     return NextResponse.json(
       { ok: true, ...result },

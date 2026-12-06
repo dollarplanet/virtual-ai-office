@@ -2,15 +2,28 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { Loader2, MousePointerClick } from 'lucide-react'
+import { Loader2, MousePointerClick, X } from 'lucide-react'
+import {
+  registerDynamicModels,
+  type ModelOption,
+} from '@/office/models'
+import { buildEmployeeViews } from '@/office/selectors'
 import { useOfficeStore } from '@/office/use-office-store'
 import { SEATS } from '@/office/seat-layout'
-import type { HireInput, HireResult } from '@/office/types'
+import type {
+  HireInput,
+  HireResult,
+  TaskActionResult,
+  TaskInput,
+} from '@/office/types'
 import { EmployeeDrawer } from './hud/EmployeeDrawer'
 import { EmptyState } from './hud/EmptyState'
 import { HirePanel } from './hud/HirePanel'
 import { SettingsPanel } from './hud/SettingsPanel'
+import { StaffPanel } from './hud/StaffPanel'
 import { StatusLegend } from './hud/StatusLegend'
+import { TaskBoard } from './hud/TaskBoard'
+import { TaskDrawer } from './hud/TaskDrawer'
 import { TopBar } from './hud/TopBar'
 
 const OfficeScene = dynamic(
@@ -32,17 +45,37 @@ const OfficeScene = dynamic(
 const CAPACITY = SEATS.length
 
 type Toast = { message: string; tone: 'info' | 'success' | 'warning' }
+type SidebarTab = 'staff' | 'tasks' | null
 
 export function OfficeApp() {
   const { state, source } = useOfficeStore()
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string | null>(null)
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>(null)
   const [hireOpen, setHireOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [resetToken, setResetToken] = useState(0)
   const [toast, setToast] = useState<Toast | null>(null)
-  const [settingsOpen, setSettingsOpen] = useState(false)
   const [providers, setProviders] = useState<{ gemini: boolean; deepseek: boolean } | null>(
     null,
   )
+  const [geminiModels, setGeminiModels] = useState<ModelOption[] | null>(null)
+  const [modelsLoading, setModelsLoading] = useState(false)
+  const [modelsError, setModelsError] = useState<string | null>(null)
+
+  const employees = state.employees ?? []
+  const tasks = state.tasks ?? []
+  const employeeViews = useMemo(() => buildEmployeeViews(employees, tasks), [employees, tasks])
+  const activeSeats = employeeViews.length
+  const queuedTaskCount = tasks.filter((task) =>
+    ['assigned', 'waiting_seat'].includes(task.status),
+  ).length
+  const openTaskCount = tasks.filter(
+    (task) => !['done', 'error', 'cancelled'].includes(task.status),
+  ).length
+  const selectedEmployee =
+    employees.find((employee) => employee.id === selectedEmployeeId) ?? null
+  const selectedTask = tasks.find((task) => task.id === selectedTaskId) ?? null
 
   const refreshProviders = useCallback(async () => {
     try {
@@ -57,25 +90,56 @@ export function OfficeApp() {
     }
   }, [])
 
+  const refreshGeminiModels = useCallback(async () => {
+    setModelsLoading(true)
+    try {
+      const response = await fetch('/api/office/models', { cache: 'no-store' })
+      const data = (await response.json()) as {
+        ok?: boolean
+        models?: ModelOption[]
+        message?: string
+      }
+      if (!response.ok || !data.ok) {
+        throw new Error(data.message || 'Gagal memuat daftar model Gemini.')
+      }
+      const models = Array.isArray(data.models) ? data.models : []
+      setGeminiModels(models)
+      registerDynamicModels(models)
+      setModelsError(null)
+    } catch (error) {
+      setGeminiModels(null)
+      registerDynamicModels([])
+      setModelsError(
+        error instanceof Error ? error.message : 'Gagal memuat daftar model Gemini.',
+      )
+    } finally {
+      setModelsLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     void refreshProviders()
   }, [refreshProviders])
 
-  const employees = state.employees
-  const selectedEmployee = useMemo(
-    () => employees.find((employee) => employee.sessionId === selectedId) ?? null,
-    [employees, selectedId],
-  )
-  const selectedMessages = selectedEmployee
-    ? state.messages[selectedEmployee.sessionId] ?? []
-    : []
-  const emptyCount = CAPACITY - employees.length
+  useEffect(() => {
+    if (providers?.gemini) {
+      void refreshGeminiModels()
+    } else {
+      setGeminiModels(null)
+      setModelsError(null)
+      setModelsLoading(false)
+      registerDynamicModels([])
+    }
+  }, [providers?.gemini, refreshGeminiModels])
 
   useEffect(() => {
-    if (selectedId && !employees.some((employee) => employee.sessionId === selectedId)) {
-      setSelectedId(null)
+    if (selectedEmployeeId && !employees.some((employee) => employee.id === selectedEmployeeId)) {
+      setSelectedEmployeeId(null)
     }
-  }, [employees, selectedId])
+    if (selectedTaskId && !tasks.some((task) => task.id === selectedTaskId)) {
+      setSelectedTaskId(null)
+    }
+  }, [employees, selectedEmployeeId, selectedTaskId, tasks])
 
   useEffect(() => {
     if (!toast) return
@@ -84,19 +148,32 @@ export function OfficeApp() {
   }, [toast])
 
   useEffect(() => {
+    if (!state.hydrated) return
+    if (employees.length === 0 && tasks.length === 0) return
+    if (sidebarTab || selectedEmployee || selectedTask || hireOpen || settingsOpen) return
+    setSidebarTab(tasks.length > 0 ? 'tasks' : 'staff')
+    // Hanya saat hydrate pertama; jangan buka ulang setelah user menutup panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.hydrated])
+
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
       if (settingsOpen) {
         setSettingsOpen(false)
-      } else if (selectedId) {
-        setSelectedId(null)
       } else if (hireOpen) {
         setHireOpen(false)
+      } else if (selectedTaskId) {
+        setSelectedTaskId(null)
+      } else if (selectedEmployeeId) {
+        setSelectedEmployeeId(null)
+      } else if (sidebarTab) {
+        setSidebarTab(null)
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [hireOpen, selectedId, settingsOpen])
+  }, [hireOpen, selectedEmployeeId, selectedTaskId, settingsOpen, sidebarTab])
 
   const notify = useCallback((message: string, tone: Toast['tone'] = 'info') => {
     setToast({ message, tone })
@@ -105,56 +182,114 @@ export function OfficeApp() {
   const handleHire = useCallback(
     (input: HireInput): HireResult => {
       const result = source.hire(input)
-      if (result.ok && result.sessionId) {
-        setSelectedId(result.sessionId)
+      if (result.ok && result.employeeId) {
         setHireOpen(false)
-        const employee = source
-          .getSnapshot()
-          .employees.find((item) => item.sessionId === result.sessionId)
-        notify(
-          employee
-            ? `${employee.name} berjalan ke ${employee.seatId.replace('seat-', 'slot ')}.`
-            : 'Karyawan baru sedang menuju tempat duduk.',
-          'success',
-        )
+        setSidebarTab('staff')
+        setSelectedEmployeeId(result.employeeId)
+        setSelectedTaskId(null)
+        notify('Karyawan baru berhasil direkrut.', 'success')
       }
       return result
     },
     [notify, source],
   )
 
-  const handleReset = useCallback(() => {
-    if (employees.length > 0 && !window.confirm('Reset semua karyawan dan percakapan?')) {
-      return
-    }
-    source.reset()
-    setSelectedId(null)
-    setHireOpen(false)
-    notify('Kantor sudah direset.', 'info')
-  }, [employees.length, notify, source])
+  const handleCreateTask = useCallback(
+    (input: TaskInput): TaskActionResult => {
+      const result = source.createTask(input)
+      if (result.ok) notify('Task ditambahkan ke backlog.', 'success')
+      return result
+    },
+    [notify, source],
+  )
 
-  const handleSettingsSaved = useCallback(() => {
-    void refreshProviders()
-    notify('Pengaturan API key diperbarui.', 'success')
-  }, [notify, refreshProviders])
+  const handleAssign = useCallback(
+    (taskId: string, employeeId: string): TaskActionResult => {
+      const result = source.assignTask(taskId, employeeId)
+      if (result.ok) notify('Task di-assign ke karyawan.', 'success')
+      return result
+    },
+    [notify, source],
+  )
 
-  const handleEndSession = useCallback(
-    (sessionId: string) => {
-      const employee = employees.find((item) => item.sessionId === sessionId)
-      source.endSession(sessionId)
-      notify(employee ? `${employee.name} sedang keluar dari kantor.` : 'Sesi diakhiri.', 'warning')
+  const handleFire = useCallback(
+    (employeeId: string) => {
+      const employee = employees.find((item) => item.id === employeeId)
+      if (!employee) return
+      if (!window.confirm(`Pecat ${employee.name}? Task antriannya akan kembali ke backlog.`)) {
+        return
+      }
+      source.fireEmployee(employeeId)
+      setSelectedEmployeeId(null)
+      notify(`${employee.name} sudah dipecat.`, 'warning')
     },
     [employees, notify, source],
   )
+
+  const handleUpdateSkill = useCallback(
+    (
+      employeeId: string,
+      input: { skillName: string; skillInstructions: string },
+    ): TaskActionResult => {
+      const result = source.updateEmployeeSkill(employeeId, input)
+      if (result.ok) notify('Skill karyawan diperbarui.', 'success')
+      return result
+    },
+    [notify, source],
+  )
+
+  const handleReset = useCallback(() => {
+    if (
+      (employees.length > 0 || tasks.length > 0) &&
+      !window.confirm('Reset semua karyawan, task, dan riwayat?')
+    ) {
+      return
+    }
+    source.reset()
+    setSelectedEmployeeId(null)
+    setSelectedTaskId(null)
+    setSidebarTab(null)
+    setHireOpen(false)
+    notify('Kantor sudah direset.', 'info')
+  }, [employees.length, notify, source, tasks.length])
+
+  const handleSettingsSaved = useCallback(() => {
+    void refreshProviders()
+    void refreshGeminiModels()
+    notify('Pengaturan API key diperbarui.', 'success')
+  }, [notify, refreshGeminiModels, refreshProviders])
+
+  const openStaff = useCallback(() => {
+    setSidebarTab('staff')
+    setSelectedTaskId(null)
+  }, [])
+
+  const openTasks = useCallback(() => {
+    setSidebarTab('tasks')
+    setSelectedEmployeeId(null)
+  }, [])
+
+  const showEmpty =
+    state.hydrated &&
+    employees.length === 0 &&
+    tasks.length === 0 &&
+    !sidebarTab &&
+    !hireOpen &&
+    !settingsOpen &&
+    !selectedEmployee &&
+    !selectedTask
 
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-[#05080c] text-slate-100">
       <div className="absolute inset-0">
         <OfficeScene
-          employees={employees}
-          selectedId={selectedId}
-          showSeatMarkers={hireOpen}
-          onSelect={setSelectedId}
+          employees={employeeViews}
+          selectedId={selectedEmployeeId}
+          showSeatMarkers={sidebarTab === 'staff'}
+          onSelect={(employeeId) => {
+            setSelectedEmployeeId(employeeId)
+            setSelectedTaskId(null)
+          }}
           resetToken={resetToken}
         />
       </div>
@@ -163,35 +298,93 @@ export function OfficeApp() {
       <div className="grain pointer-events-none absolute inset-0 z-[6]" />
 
       <TopBar
-        employees={employees}
+        employeesCount={employees.length}
+        activeSeats={activeSeats}
         capacity={CAPACITY}
+        openTasks={openTaskCount}
+        queuedTasks={queuedTaskCount}
         geminiLive={providers?.gemini ?? false}
         deepseekLive={providers?.deepseek ?? false}
-        onReset={handleReset}
-        onResetCamera={() => setResetToken((value) => value + 1)}
-        onOpenSettings={() => {
-          setSettingsOpen(true)
-          setSelectedId(null)
-        }}
-        onOpenHire={() => {
-          setHireOpen(true)
-          setSelectedId(null)
-        }}
-      />
-
-      <HirePanel
-        open={hireOpen}
-        onClose={() => setHireOpen(false)}
-        emptyCount={emptyCount}
-        onHire={handleHire}
-        providers={providers}
+        onOpenStaff={openStaff}
+        onOpenTasks={openTasks}
+        onOpenHire={() => setHireOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onResetCamera={() => setResetToken((value) => value + 1)}
+        onReset={handleReset}
       />
 
-      {state.hydrated && employees.length === 0 && !hireOpen && (
+      {sidebarTab && (
+        <div className="glass-panel grain absolute bottom-4 left-4 top-[88px] z-30 flex w-[370px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl animate-float-in">
+          <div className="flex items-center gap-1.5 border-b border-white/10 p-2">
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarTab('staff')
+                setSelectedTaskId(null)
+              }}
+              className={`flex-1 rounded-lg px-2 py-1.5 text-[10.5px] font-semibold ${
+                sidebarTab === 'staff'
+                  ? 'bg-white/10 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Karyawan
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSidebarTab('tasks')
+                setSelectedEmployeeId(null)
+              }}
+              className={`flex-1 rounded-lg px-2 py-1.5 text-[10.5px] font-semibold ${
+                sidebarTab === 'tasks'
+                  ? 'bg-white/10 text-white'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Task
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab(null)}
+              className="btn-ghost size-7 px-0"
+              aria-label="Tutup panel"
+            >
+              <X size={12} />
+            </button>
+          </div>
+
+          {sidebarTab === 'staff' ? (
+            <StaffPanel
+              employees={employees}
+              tasks={tasks}
+              onHire={() => setHireOpen(true)}
+              onSelect={(employeeId) => {
+                setSelectedEmployeeId(employeeId)
+                setSelectedTaskId(null)
+              }}
+              onFire={handleFire}
+            />
+          ) : (
+            <TaskBoard
+              tasks={tasks}
+              employees={employees}
+              onCreateTask={handleCreateTask}
+              onAssign={handleAssign}
+              onOpenTask={(taskId) => {
+                setSelectedTaskId(taskId)
+                setSelectedEmployeeId(null)
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {showEmpty && (
         <EmptyState
           hasProvider={Boolean(providers?.gemini || providers?.deepseek)}
           onOpenHire={() => setHireOpen(true)}
+          onOpenTasks={openTasks}
           onOpenSettings={() => setSettingsOpen(true)}
         />
       )}
@@ -200,11 +393,65 @@ export function OfficeApp() {
 
       <EmployeeDrawer
         employee={selectedEmployee}
-        messages={selectedMessages}
-        onClose={() => setSelectedId(null)}
-        onSendMessage={(sessionId, text) => source.sendMessage(sessionId, text)}
-        onResolveApproval={(sessionId, approved) => source.resolveApproval(sessionId, approved)}
-        onEndSession={handleEndSession}
+        tasks={tasks}
+        onClose={() => setSelectedEmployeeId(null)}
+        onSelectTask={(taskId) => {
+          setSelectedTaskId(taskId)
+          setSelectedEmployeeId(null)
+        }}
+        onAssign={handleAssign}
+        onFire={handleFire}
+        onUpdateSkill={handleUpdateSkill}
+      />
+
+      <TaskDrawer
+        task={selectedTask}
+        employees={employees}
+        onClose={() => setSelectedTaskId(null)}
+        onAssign={handleAssign}
+        onUnassign={(taskId) => {
+          source.unassignTask(taskId)
+          notify('Task dilepas ke backlog.', 'info')
+        }}
+        onCancel={(taskId) => {
+          source.cancelTask(taskId)
+          notify('Task dibatalkan.', 'warning')
+        }}
+        onRetry={(taskId) => {
+          source.retryTask(taskId)
+          notify('Task di-retry.', 'info')
+        }}
+        onApprove={(taskId) => {
+          const result = source.approveTask(taskId)
+          notify(
+            result.ok ? 'Hasil disetujui (ACC).' : result.reason ?? 'Gagal menyetujui task.',
+            result.ok ? 'success' : 'warning',
+          )
+          return result
+        }}
+        onRequestRevision={(taskId, note) => {
+          const result = source.requestRevision(taskId, note)
+          if (result.ok) notify('Catatan revisi dikirim ke karyawan.', 'info')
+          return result
+        }}
+        onSelectEmployee={(employeeId) => {
+          setSelectedEmployeeId(employeeId)
+          setSelectedTaskId(null)
+        }}
+      />
+
+      <HirePanel
+        open={hireOpen}
+        onClose={() => setHireOpen(false)}
+        onHire={handleHire}
+        providers={providers}
+        geminiModels={geminiModels}
+        modelsLoading={modelsLoading}
+        modelsError={modelsError}
+        onOpenSettings={() => {
+          setHireOpen(false)
+          setSettingsOpen(true)
+        }}
       />
 
       <SettingsPanel
@@ -213,10 +460,10 @@ export function OfficeApp() {
         onSaved={handleSettingsSaved}
       />
 
-      {!selectedEmployee && employees.length > 0 && (
+      {!selectedEmployee && !selectedTask && employeeViews.length > 0 && (
         <div className="pointer-events-none absolute bottom-4 right-4 z-10 hidden items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-[10px] text-slate-400 backdrop-blur md:flex">
           <MousePointerClick size={12} />
-          Klik avatar untuk membuka detail
+          Klik avatar untuk detail karyawan
         </div>
       )}
 

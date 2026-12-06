@@ -1,105 +1,141 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
-  ArrowRight,
   Check,
   ChevronDown,
   Info,
   KeyRound,
   Loader2,
   Settings2,
+  Shuffle,
   Sparkles,
+  UserPlus,
   X,
 } from 'lucide-react'
-import { cn } from '@/lib/cn'
-import { getDefaultModelId, getModelsForTask } from '@/office/models'
-import { SEAT_COUNTS } from '@/office/seat-layout'
+import { appearanceFromSeed, randomAppearanceSeed } from '@/office/appearance'
+import {
+  getDefaultModelId,
+  getModelsForTask,
+  type ModelOption,
+} from '@/office/models'
 import { TASK_META, TASK_ORDER } from '@/office/task-meta'
-import type { HireInput, HireResult, TaskType } from '@/office/types'
+import type { HireInput, HireResult, SkillType } from '@/office/types'
 
-const SUGGESTIONS: Record<TaskType, string> = {
+const DEFAULT_SKILL_NAME: Record<SkillType, string> = {
+  image: 'Desainer Visual',
+  video: 'Editor Video',
+  text: 'Penulis',
+  coding: 'Software Engineer',
+}
+
+const DEFAULT_SKILL_INSTRUCTIONS: Record<SkillType, string> = {
   image:
-    'Buat 3 konsep poster promosi kopi spesial akhir pekan. Tentukan palet warna, tipografi, dan arahan visualnya.',
+    'Buat aset visual yang rapi, relevan dengan brief, dan mudah dipakai. Utamakan komposisi yang jelas.',
   video:
-    'Buat video 10 detik sinematik untuk peluncuran fitur baru, lengkap dengan gerakan kamera, pencahayaan, dan arahan musik.',
+    'Buat video pendek yang sinematik, sesuai brief, dengan arahan gerakan kamera dan suasana yang konsisten.',
   text:
-    'Tulis naskah cerita pendek 800 kata tentang tim kecil yang membangun kantor virtual. Gunakan sudut pandang orang ketiga, dialog yang hidup, dan ending yang hangat.',
+    'Tulis teks yang jelas, hidup, dan terstruktur. Ikuti brief dan gunakan Bahasa Indonesia yang baik.',
   coding:
-    'Buat endpoint REST untuk manajemen tugas. Sertakan validasi input dan test dasar untuk create, update, dan delete.',
+    'Tulis kode yang bersih, aman, dan lengkap. Sertakan penjelasan singkat serta contoh penggunaan bila perlu.',
 }
 
 export function HirePanel({
   open,
   onClose,
-  emptyCount,
   onHire,
   providers,
+  geminiModels,
+  modelsLoading,
+  modelsError,
   onOpenSettings,
 }: {
   open: boolean
   onClose: () => void
-  emptyCount: number
   onHire: (input: HireInput) => HireResult
   providers: { gemini: boolean; deepseek: boolean } | null
+  geminiModels: ModelOption[] | null
+  modelsLoading: boolean
+  modelsError: string | null
   onOpenSettings: () => void
 }) {
   const [name, setName] = useState('')
-  const [role, setRole] = useState(TASK_META.image.defaultRole)
-  const [taskType, setTaskType] = useState<TaskType>('image')
+  const [skillType, setSkillType] = useState<SkillType>('image')
   const [modelId, setModelId] = useState(getDefaultModelId('image'))
-  const [task, setTask] = useState('')
+  const [skillName, setSkillName] = useState(DEFAULT_SKILL_NAME.image)
+  const [skillInstructions, setSkillInstructions] = useState(
+    DEFAULT_SKILL_INSTRUCTIONS.image,
+  )
+  const [appearanceSeed, setAppearanceSeed] = useState(randomAppearanceSeed())
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const taskMeta = TASK_META[taskType]
-  const models = useMemo(() => getModelsForTask(taskType), [taskType])
-  const availableModels = useMemo(() => {
-    if (taskType === 'coding') return []
-    return models.filter((model) => {
-      if (model.provider === 'gemini') return providers?.gemini === true
-      if (model.provider === 'deepseek') return providers?.deepseek === true
-      return false
-    })
-  }, [models, providers, taskType])
-  const selectedModel =
-    availableModels.find((model) => model.id === modelId) ?? availableModels[0] ?? null
-  const isCoding = taskType === 'coding'
-  const loadingProviders = providers === null
-  const providerAvailable = Boolean(selectedModel)
-  const full = emptyCount === 0
-  const canSubmit =
-    task.trim().length >= 8 &&
-    emptyCount > 0 &&
-    !submitting &&
-    providerAvailable &&
-    selectedModel !== null
+  useEffect(() => {
+    if (!open) return
+    setName('')
+    setSkillType('image')
+    setModelId(getDefaultModelId('image'))
+    setSkillName(DEFAULT_SKILL_NAME.image)
+    setSkillInstructions(DEFAULT_SKILL_INSTRUCTIONS.image)
+    setAppearanceSeed(randomAppearanceSeed())
+    setError(null)
+    setSubmitting(false)
+  }, [open])
 
-  const seatSummary = useMemo(
+  const appearance = useMemo(() => appearanceFromSeed(appearanceSeed), [appearanceSeed])
+
+  const models = useMemo(() => {
+    const staticForTask = getModelsForTask(skillType)
+    const deepseekModels = staticForTask.filter((model) => model.provider === 'deepseek')
+    const staticGemini = staticForTask.filter((model) => model.provider === 'gemini')
+    const dynamicGemini = geminiModels?.filter((model) =>
+      model.taskTypes.includes(skillType),
+    )
+    const gemini = dynamicGemini !== undefined ? dynamicGemini : staticGemini
+    return [...gemini, ...deepseekModels]
+  }, [geminiModels, skillType])
+
+  const availableModels = useMemo(
     () =>
-      `${SEAT_COUNTS.desk} meja · ${SEAT_COUNTS.bench} bangku · ${SEAT_COUNTS.sofa} sofa`,
-    [],
+      models.filter((model) => {
+        if (model.provider === 'gemini') return providers?.gemini === true
+        if (model.provider === 'deepseek') return providers?.deepseek === true
+        return false
+      }),
+    [models, providers],
   )
 
-  function selectTask(next: TaskType) {
-    setTaskType(next)
+  const selectedModel =
+    availableModels.find((model) => model.id === modelId) ?? availableModels[0] ?? null
+  const loadingProviders = providers === null
+  const canSubmit = Boolean(selectedModel) && !submitting
+
+  function selectSkill(next: SkillType) {
+    setSkillType(next)
     setModelId(getDefaultModelId(next))
-    const defaults = TASK_ORDER.map((item) => TASK_META[item].defaultRole)
-    if (!role || defaults.includes(role)) {
-      setRole(TASK_META[next].defaultRole)
+    const defaults = TASK_ORDER.map((item) => DEFAULT_SKILL_NAME[item])
+    if (!skillName || defaults.includes(skillName)) {
+      setSkillName(DEFAULT_SKILL_NAME[next])
+    }
+    if (
+      !skillInstructions ||
+      Object.values(DEFAULT_SKILL_INSTRUCTIONS).includes(skillInstructions)
+    ) {
+      setSkillInstructions(DEFAULT_SKILL_INSTRUCTIONS[next])
     }
   }
 
-  function handleSubmit() {
+  function submit() {
     if (!canSubmit || !selectedModel) return
     setSubmitting(true)
     setError(null)
     const result = onHire({
-      name: name.trim(),
-      role: role.trim(),
-      taskType,
+      name,
+      skillType,
       modelId: selectedModel.id,
-      task: task.trim(),
+      skillName,
+      skillInstructions,
+      appearanceSeed,
     })
     if (!result.ok) {
       setError(result.reason ?? 'Gagal merekrut karyawan.')
@@ -107,45 +143,79 @@ export function HirePanel({
       return
     }
     setSubmitting(false)
-    setName('')
-    setTask('')
     onClose()
   }
 
+  if (!open) return null
+
   return (
     <div
-      aria-hidden={!open}
-      inert={!open}
-      className={cn(
-        'glass-panel grain absolute left-4 top-[88px] z-30 flex max-h-[calc(100dvh-104px)] w-[370px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl transition-all duration-300',
-        open
-          ? 'pointer-events-auto translate-y-0 opacity-100'
-          : 'pointer-events-none -translate-y-2 opacity-0',
-      )}
+      className="absolute inset-0 z-[55] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      onMouseDown={onClose}
+      role="presentation"
     >
-      <div className="flex items-start gap-3 border-b border-white/10 px-4 py-3.5">
-        <div className="flex size-9 items-center justify-center rounded-xl border border-sky-300/20 bg-sky-300/10 text-sky-200">
-          <Sparkles size={17} />
+      <div
+        className="glass-panel grain max-h-[calc(100dvh-2rem)] w-full max-w-lg animate-float-in overflow-y-auto rounded-2xl"
+        onMouseDown={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="hire-title"
+      >
+        <div className="flex items-start gap-3 border-b border-white/10 px-5 py-4">
+          <div className="flex size-10 items-center justify-center rounded-xl border border-sky-300/20 bg-sky-300/10 text-sky-200">
+            <UserPlus size={19} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="hud-kicker">Rekrut Karyawan</p>
+            <h2 id="hire-title" className="text-[16px] font-semibold text-white">
+              Karyawan baru
+            </h2>
+            <p className="mt-0.5 text-[10.5px] text-slate-400">
+              Skill type dan model dikunci setelah rekrut.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="btn-ghost size-8 shrink-0 px-0"
+            aria-label="Tutup rekrut"
+          >
+            <X size={14} />
+          </button>
         </div>
-        <div className="min-w-0 flex-1">
-          <p className="hud-kicker">Rekrut Karyawan</p>
-          <h2 className="text-[15px] font-semibold text-white">Tambahkan satu karyawan</h2>
-          <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
-            Slot kosong dialokasikan otomatis.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="btn-ghost size-8 shrink-0 px-0"
-          aria-label="Tutup panel rekrut"
-        >
-          <X size={14} />
-        </button>
-      </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-        <div className="mb-3 grid grid-cols-2 gap-2">
+        <div className="space-y-4 px-5 py-4">
+          <div className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+            <div
+              className="relative flex size-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 text-[20px] font-bold text-white"
+              style={{ backgroundColor: appearance.shirt }}
+            >
+              <span
+                className="absolute -top-1.5 size-6 rounded-full border border-black/20"
+                style={{ backgroundColor: appearance.skin }}
+              />
+              <span
+                className="absolute -top-2 size-4 rounded-full"
+                style={{ backgroundColor: appearance.hair }}
+              />
+              <span className="mt-4">{name.trim().slice(0, 1).toUpperCase() || '?'}</span>
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-semibold text-white">Visual karyawan</p>
+              <p className="mt-0.5 text-[9.5px] text-slate-500">
+                Dibuat random saat rekrut dan tidak berubah setelahnya.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAppearanceSeed(randomAppearanceSeed())}
+                className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[9px] font-semibold text-slate-300 hover:bg-white/10"
+              >
+                <Shuffle size={10} />
+                Acak visual
+              </button>
+            </div>
+          </div>
+
           <label className="block">
             <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
               Nama
@@ -154,211 +224,168 @@ export function HirePanel({
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder="Nama otomatis"
-              className="input-field"
+              className="input-field text-[12px]"
               maxLength={40}
             />
           </label>
+
+          <div>
+            <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Tipe skill
+            </span>
+            <div className="grid grid-cols-4 gap-2">
+              {TASK_ORDER.map((item) => {
+                const meta = TASK_META[item]
+                const Icon = meta.icon
+                const active = skillType === item
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => selectSkill(item)}
+                    className="relative flex flex-col items-center gap-1.5 rounded-xl border px-1 py-2.5 text-[10px] font-semibold"
+                    style={{
+                      borderColor: active ? meta.border : 'rgba(151,173,197,0.12)',
+                      backgroundColor: active ? meta.soft : 'rgba(4,8,13,0.35)',
+                      color: active ? meta.color : '#94a3b8',
+                    }}
+                  >
+                    <Icon size={15} />
+                    {meta.short}
+                    {active && (
+                      <Check size={10} className="absolute right-1.5 top-1.5" />
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {selectedModel ? (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+                  Model
+                </span>
+                <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-sky-300">
+                  {selectedModel.provider === 'gemini' ? 'Google Gemini' : 'DeepSeek'}
+                  {modelsLoading && selectedModel.provider === 'gemini' && (
+                    <Loader2 size={9} className="animate-spin" />
+                  )}
+                </span>
+              </div>
+              <div className="relative">
+                <select
+                  value={selectedModel.id}
+                  onChange={(event) => setModelId(event.target.value)}
+                  className="input-field appearance-none pr-9 text-[11.5px]"
+                  aria-label="Model AI"
+                >
+                  {availableModels.map((model) => (
+                    <option key={model.id} value={model.id}>
+                      {model.label}
+                      {model.badge ? ` · ${model.badge}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={14}
+                  className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500"
+                />
+              </div>
+              <p className="mt-1 flex items-start gap-1.5 text-[9px] leading-relaxed text-slate-500">
+                <Info size={10} className="mt-0.5 shrink-0" />
+                <span>
+                  {selectedModel.description}{' '}
+                  <span className="font-semibold text-emerald-300">Live</span>
+                </span>
+              </p>
+              <p className="mt-0.5 font-mono text-[8px] text-slate-600">
+                ID: {selectedModel.id}
+              </p>
+              {modelsError && (
+                <p className="mt-1 line-clamp-2 text-[8.5px] text-amber-300/80">
+                  {modelsError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-amber-300/20 bg-amber-300/[0.07] px-3 py-2.5">
+              {loadingProviders ? (
+                <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                  <Loader2 size={12} className="animate-spin text-sky-300" />
+                  Memeriksa API key...
+                </div>
+              ) : (
+                <div className="flex items-start gap-2">
+                  <KeyRound size={13} className="mt-0.5 shrink-0 text-amber-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10.5px] font-semibold text-amber-100">
+                      Belum ada model aktif untuk skill ini
+                    </p>
+                    <p className="mt-0.5 text-[9.5px] leading-relaxed text-amber-200/70">
+                      Atur API key Gemini atau DeepSeek yang sesuai.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-300/30 bg-amber-300/10 px-2.5 py-1.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-300/20"
+                    >
+                      <Settings2 size={11} />
+                      Atur API Key
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <label className="block">
             <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-              Peran
+              Nama skill
             </span>
             <input
-              value={role}
-              onChange={(event) => setRole(event.target.value)}
-              placeholder="Peran"
-              className="input-field"
-              maxLength={50}
+              value={skillName}
+              onChange={(event) => setSkillName(event.target.value)}
+              className="input-field text-[11.5px]"
+              maxLength={60}
             />
           </label>
-        </div>
 
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-            Jenis tugas
-          </span>
-          <span className="text-[10px] text-slate-500">{seatSummary}</span>
-        </div>
-
-        <div className="mb-3 grid grid-cols-4 gap-2">
-          {TASK_ORDER.map((item) => {
-            const meta = TASK_META[item]
-            const Icon = meta.icon
-            const active = item === taskType
-            return (
-              <button
-                key={item}
-                type="button"
-                onClick={() => selectTask(item)}
-                className="group relative flex flex-col items-start gap-1.5 rounded-xl border p-2 text-left transition-all"
-                style={{
-                  borderColor: active ? meta.border : 'rgba(151, 173, 197, 0.12)',
-                  backgroundColor: active ? meta.soft : 'rgba(4, 8, 13, 0.35)',
-                  boxShadow: active ? `0 0 0 1px ${meta.border}` : undefined,
-                }}
-              >
-                <span
-                  className="flex size-7 items-center justify-center rounded-lg"
-                  style={{ backgroundColor: meta.soft, color: meta.color }}
-                >
-                  <Icon size={14} />
-                </span>
-                <span className="text-[11.5px] font-semibold text-white">{meta.label}</span>
-                {active && (
-                  <Check size={11} className="absolute right-2 top-2" style={{ color: meta.color }} />
-                )}
-              </button>
-            )
-          })}
-        </div>
-
-        {selectedModel ? (
-          <div className="mb-3">
-            <div className="mb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-                Model AI
-              </span>
-              <span className="text-[9px] font-semibold text-sky-300">
-                {selectedModel.provider === 'gemini' ? 'Google Gemini' : 'DeepSeek'}
-              </span>
-            </div>
-            <div className="relative">
-              <select
-                value={selectedModel.id}
-                onChange={(event) => setModelId(event.target.value)}
-                className="input-field appearance-none pr-9 text-[11.5px]"
-                aria-label="Model AI"
-              >
-                {availableModels.map((model) => (
-                  <option key={model.id} value={model.id}>
-                    {model.label}
-                    {model.badge ? ` · ${model.badge}` : ''}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={14}
-                className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-500"
-              />
-            </div>
-            <div className="mt-1.5 flex items-start gap-1.5">
-              <Info size={10} className="mt-0.5 shrink-0 text-slate-500" />
-              <p className="text-[9px] leading-relaxed text-slate-500">
-                {selectedModel.description}{' '}
-                <span className="font-semibold text-emerald-300">Live · siap generate</span>
-              </p>
-            </div>
-          </div>
-        ) : (
-          <div className="mb-3 rounded-xl border border-amber-300/20 bg-amber-300/[0.07] px-3 py-2.5">
-            {loadingProviders ? (
-              <div className="flex items-center gap-2 text-[10px] text-slate-400">
-                <Loader2 size={12} className="animate-spin text-sky-300" />
-                Memeriksa API key...
-              </div>
-            ) : isCoding ? (
-              <div className="flex items-start gap-2">
-                <Info size={13} className="mt-0.5 shrink-0 text-amber-300" />
-                <div>
-                  <p className="text-[10.5px] font-semibold text-amber-100">
-                    Integrasi DeepSeek untuk Koding belum aktif
-                  </p>
-                  <p className="mt-0.5 text-[9.5px] leading-relaxed text-amber-200/70">
-                    Pilih tugas Gambar, Video, atau Teks.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-start gap-2">
-                <KeyRound size={13} className="mt-0.5 shrink-0 text-amber-300" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[10.5px] font-semibold text-amber-100">
-                    {taskType === 'text'
-                      ? 'Belum ada model Teks yang aktif'
-                      : 'API key Gemini belum diatur'}
-                  </p>
-                  <p className="mt-0.5 text-[9.5px] leading-relaxed text-amber-200/70">
-                    {taskType === 'text'
-                      ? 'Atur API key Gemini atau DeepSeek untuk menulis naskah dan cerita.'
-                      : 'Gemini diperlukan untuk gambar dan video. DeepSeek hanya untuk Teks.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-300/30 bg-amber-300/10 px-2.5 py-1.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-300/20"
-                  >
-                    <Settings2 size={11} />
-                    Atur API Key
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="block">
-          <div className="mb-1.5 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
-            <span>
-              Instruksi awal <span className="normal-case tracking-normal text-slate-600">· min 8</span>
+          <label className="block">
+            <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-500">
+              Instruksi skill
             </span>
+            <textarea
+              value={skillInstructions}
+              onChange={(event) => setSkillInstructions(event.target.value)}
+              rows={3}
+              className="input-field resize-none text-[11px] leading-relaxed"
+              maxLength={2000}
+            />
+          </label>
+
+          {error && (
+            <div className="rounded-xl border border-rose-400/25 bg-rose-400/10 px-3 py-2 text-[10.5px] text-rose-200">
+              {error}
+            </div>
+          )}
+
+          <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => setTask(SUGGESTIONS[taskType])}
-              className="inline-flex items-center gap-1 normal-case tracking-normal text-sky-300 hover:text-sky-200"
+              onClick={submit}
+              disabled={!canSubmit}
+              className="btn-primary flex-1"
             >
-              <Sparkles size={10} />
-              Pakai contoh
+              {submitting ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              Rekrut Karyawan
+            </button>
+            <button type="button" onClick={onClose} className="btn-ghost px-4">
+              Batal
             </button>
           </div>
-          <textarea
-            value={task}
-            onChange={(event) => setTask(event.target.value)}
-            placeholder="Tulis tugas yang harus diselesaikan karyawan ini..."
-            rows={3}
-            aria-label="Instruksi awal"
-            className="input-field resize-none leading-relaxed"
-            maxLength={1200}
-          />
         </div>
-
-        {error && (
-          <div className="mt-3 rounded-xl border border-rose-400/25 bg-rose-400/10 px-3 py-2 text-[11px] text-rose-200">
-            {error}
-          </div>
-        )}
-
-        {full && (
-          <div className="mt-3 rounded-xl border border-amber-400/25 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-200">
-            Semua {SEAT_COUNTS.desk + SEAT_COUNTS.bench + SEAT_COUNTS.sofa} slot sudah terisi.
-            Akhiri salah satu sesi untuk membuka slot baru.
-          </div>
-        )}
-      </div>
-
-      <div className="border-t border-white/10 px-4 py-3">
-        <div className="mb-2 flex items-center justify-between text-[10px] text-slate-500">
-          <span className="inline-flex items-center gap-1">
-            <Info size={11} />
-            Slot tersedia: <span className="font-semibold text-slate-300">{emptyCount}</span>
-          </span>
-          <span>
-            {providerAvailable
-              ? 'Auto-assign'
-              : loadingProviders
-                ? 'Memeriksa API key...'
-                : isCoding
-                  ? 'Koding menyusul'
-                  : 'Atur API key dulu'}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={handleSubmit}
-          disabled={!canSubmit}
-          className="btn-primary w-full"
-        >
-          {submitting ? <Loader2 size={14} className="animate-spin" /> : <ArrowRight size={14} />}
-          Mulai & tempatkan karyawan
-        </button>
       </div>
     </div>
   )

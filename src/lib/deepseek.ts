@@ -17,10 +17,16 @@ export class DeepSeekGenerationError extends Error {
 
 const DEEPSEEK_URL = 'https://api.deepseek.com/chat/completions'
 
-const SYSTEM_PROMPT = `Anda adalah penulis profesional di Virtual AI Office.
+const TEXT_SYSTEM_PROMPT = `Anda adalah penulis profesional di Virtual AI Office.
 Tulis dalam Bahasa Indonesia yang jelas, hidup, dan terstruktur.
 Ikuti brief pengguna dengan setia. Untuk naskah atau cerita, gunakan format yang mudah dibaca.
 Jangan menambahkan catatan meta, penjelasan proses, atau disclaimer kecuali diminta.`
+
+const CODING_SYSTEM_PROMPT = `Anda adalah software engineer senior di Virtual AI Office.
+Tulis kode yang bersih, aman, dan siap dipakai. Ikuti brief pengguna.
+Sertakan struktur file, dependency penting, dan contoh penggunaan bila relevan.
+Gunakan Bahasa Indonesia untuk penjelasan singkat, tetapi kode dan identifier tetap dalam bahasa Inggris.
+Jangan menambahkan catatan meta atau disclaimer kecuali diminta.`
 
 function mapHttpError(status: number, detail: string): DeepSeekGenerationError {
   if (status === 401 || status === 403) {
@@ -61,22 +67,32 @@ function mapHttpError(status: number, detail: string): DeepSeekGenerationError {
 export async function generateDeepSeekText({
   modelId,
   prompt,
+  taskType,
+  instructions,
 }: {
   modelId: string
   prompt: string
+  taskType: 'text' | 'coding'
+  instructions?: string
 }) {
   const model = getModelOption(modelId)
   if (
     !model ||
     model.provider !== 'deepseek' ||
-    !model.taskTypes.includes('text')
+    !model.taskTypes.includes(taskType)
   ) {
     throw new DeepSeekGenerationError(
-      'Model tidak mendukung tugas Teks.',
+      'Model tidak mendukung tugas ini.',
       'INVALID_MODEL',
       400,
     )
   }
+
+  const basePrompt =
+    taskType === 'coding' ? CODING_SYSTEM_PROMPT : TEXT_SYSTEM_PROMPT
+  const systemPrompt = instructions?.trim()
+    ? `${basePrompt}\n\nSpesialisasi karyawan:\n${instructions.trim()}`
+    : basePrompt
 
   const apiKey = await getDeepSeekApiKey()
   if (!apiKey) {
@@ -101,7 +117,7 @@ export async function generateDeepSeekText({
       body: JSON.stringify({
         model: model.id,
         messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'system', content: systemPrompt },
           { role: 'user', content: prompt },
         ],
         stream: false,
