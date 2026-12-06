@@ -47,6 +47,7 @@ Antrian kosong → keluar, bangku bebas
 - Kamera isometric: hanya zoom dan pan (tanpa rotasi), dengan tombol reset kamera.
 - Suasana kantor malam: lampu meja hangat, cahaya bulan dingin, dan pepohonan gelap di luar kantor.
 - Robot vacuum otomatis berkeliling ruangan, berbelok saat menabrak dinding atau furnitur.
+- Jam dinding di atas bangku menampilkan waktu lokal secara realtime (jam, menit, detik).
 - Task board: backlog, berjalan/antrian, riwayat.
 - Assign task ke karyawan dari task board atau drawer karyawan.
 - Employee drawer: skill, model, task saat ini, antrian, riwayat, edit skill, pindah bangku, pecati.

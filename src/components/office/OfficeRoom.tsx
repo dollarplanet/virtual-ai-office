@@ -1,9 +1,14 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { getFloorTexture, getWhiteboardTexture } from '@/lib/textures'
 import { ROOM } from '@/office/seat-layout'
+
+const CLOCK_TICKS = Array.from({ length: 60 }, (_, index) => ({
+  angle: (index / 60) * Math.PI * 2,
+  major: index % 5 === 0,
+}))
 
 function Plant({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
   return (
@@ -246,27 +251,82 @@ function CorkBoard() {
 }
 
 function WallClock() {
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 1000)
+    return () => window.clearInterval(interval)
+  }, [])
+
+  const seconds = now.getSeconds()
+  const minutes = now.getMinutes() + seconds / 60
+  const hours = (now.getHours() % 12) + minutes / 60
+
+  const secondAngle = (seconds / 60) * Math.PI * 2
+  const minuteAngle = (minutes / 60) * Math.PI * 2
+  const hourAngle = (hours / 12) * Math.PI * 2
+
   return (
-    <group position={[6.86, 3.18, -1.9]} rotation={[0, -Math.PI / 2, 0]}>
-      <mesh>
-        <circleGeometry args={[0.4, 32]} />
-        <meshStandardMaterial color="#e8ecf2" roughness={0.55} />
+    <group position={[3.1, 3.12, -5.94]}>
+      <mesh position={[0, 0, 0.005]}>
+        <circleGeometry args={[0.7, 48]} />
+        <meshStandardMaterial color="#202831" roughness={0.36} metalness={0.35} />
       </mesh>
-      <mesh position={[0, 0, 0.012]}>
-        <ringGeometry args={[0.35, 0.4, 32]} />
-        <meshStandardMaterial color="#202a34" roughness={0.4} metalness={0.35} />
+      <mesh position={[0, 0, 0.022]}>
+        <circleGeometry args={[0.62, 48]} />
+        <meshStandardMaterial color="#e8ecf2" roughness={0.58} />
       </mesh>
-      <mesh position={[0, 0.11, 0.025]} rotation={[0, 0, 0]}>
-        <boxGeometry args={[0.03, 0.22, 0.012]} />
-        <meshStandardMaterial color="#1c2530" roughness={0.5} />
+      <mesh position={[0, 0, 0.03]}>
+        <ringGeometry args={[0.62, 0.7, 48]} />
+        <meshStandardMaterial color="#313b46" roughness={0.35} metalness={0.4} />
       </mesh>
-      <mesh position={[0.09, -0.03, 0.03]} rotation={[0, 0, -0.8]}>
-        <boxGeometry args={[0.025, 0.16, 0.012]} />
-        <meshStandardMaterial color="#1c2530" roughness={0.5} />
-      </mesh>
-      <mesh position={[0, 0, 0.04]}>
-        <sphereGeometry args={[0.03, 10, 8]} />
-        <meshStandardMaterial color="#303b46" roughness={0.4} />
+
+      {CLOCK_TICKS.map((tick, index) => {
+        const radius = tick.major ? 0.53 : 0.56
+        return (
+          <mesh
+            key={index}
+            position={[
+              Math.sin(tick.angle) * radius,
+              Math.cos(tick.angle) * radius,
+              0.034,
+            ]}
+            rotation={[0, 0, -tick.angle]}
+          >
+            <boxGeometry
+              args={[tick.major ? 0.022 : 0.01, tick.major ? 0.075 : 0.04, 0.006]}
+            />
+            <meshBasicMaterial color={tick.major ? '#1c2530' : '#6b7480'} />
+          </mesh>
+        )
+      })}
+
+      <group position={[0, 0, 0.055]} rotation={[0, 0, -hourAngle]}>
+        <mesh position={[0, 0.16, 0]}>
+          <boxGeometry args={[0.045, 0.33, 0.018]} />
+          <meshStandardMaterial color="#1c2530" roughness={0.45} />
+        </mesh>
+      </group>
+      <group position={[0, 0, 0.063]} rotation={[0, 0, -minuteAngle]}>
+        <mesh position={[0, 0.235, 0]}>
+          <boxGeometry args={[0.028, 0.48, 0.016]} />
+          <meshStandardMaterial color="#1c2530" roughness={0.45} />
+        </mesh>
+      </group>
+      <group position={[0, 0, 0.071]} rotation={[0, 0, -secondAngle]}>
+        <mesh position={[0, 0.23, 0]}>
+          <boxGeometry args={[0.012, 0.55, 0.012]} />
+          <meshStandardMaterial color="#b23b32" roughness={0.45} />
+        </mesh>
+        <mesh position={[0, -0.08, 0]}>
+          <boxGeometry args={[0.018, 0.14, 0.012]} />
+          <meshStandardMaterial color="#b23b32" roughness={0.45} />
+        </mesh>
+      </group>
+
+      <mesh position={[0, 0, 0.085]}>
+        <sphereGeometry args={[0.035, 14, 10]} />
+        <meshStandardMaterial color="#313b46" roughness={0.35} metalness={0.4} />
       </mesh>
     </group>
   )
