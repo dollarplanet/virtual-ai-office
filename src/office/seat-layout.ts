@@ -146,22 +146,6 @@ export const SOFAS: SofaSpec[] = [
   },
 ]
 
-/**
- * Urutan alokasi otomatis. Sengaja diselang-seling agar meja, bangku, dan sofa
- * terisi merata dan ruangan langsung terlihat hidup.
- */
-export const SEAT_ALLOCATION_ORDER = [
-  'seat-01',
-  'seat-06',
-  'seat-08',
-  'seat-02',
-  'seat-03',
-  'seat-07',
-  'seat-09',
-  'seat-04',
-  'seat-05',
-]
-
 export const SEAT_COUNTS = SEATS.reduce(
   (acc, seat) => {
     acc[seat.type] += 1
@@ -174,13 +158,24 @@ export function getSeat(seatId: string): Seat | undefined {
   return SEATS.find((seat) => seat.id === seatId)
 }
 
-export function getNextFreeSeat(occupiedSeatIds: Set<string>): Seat | null {
-  for (const seatId of SEAT_ALLOCATION_ORDER) {
-    if (occupiedSeatIds.has(seatId)) continue
-    const seat = getSeat(seatId)
-    if (seat) return seat
+/**
+ * Pilih bangku kosong secara acak. Tidak memakai urutan tetap supaya posisi
+ * duduk karyawan berbeda setiap kali task dimulai.
+ */
+export function getRandomFreeSeat(occupiedSeatIds: Set<string>): Seat | null {
+  const freeSeats = SEATS.filter((seat) => !occupiedSeatIds.has(seat.id))
+  if (freeSeats.length === 0) return null
+
+  let index = 0
+  if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) {
+    const buffer = new Uint32Array(1)
+    crypto.getRandomValues(buffer)
+    index = buffer[0] % freeSeats.length
+  } else {
+    index = Math.floor(Math.random() * freeSeats.length)
   }
-  return null
+
+  return freeSeats[index]
 }
 
 export const SEAT_TYPE_META: Record<

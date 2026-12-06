@@ -9,7 +9,7 @@ import {
 } from './models'
 import type { OfficeSource } from './office-source'
 import { createServerSnapshot } from './office-source'
-import { getNextFreeSeat, getSeat } from './seat-layout'
+import { getRandomFreeSeat, getSeat } from './seat-layout'
 import type {
   ChatMessage,
   Employee,
@@ -29,7 +29,7 @@ import type {
 const STORAGE_KEY = 'virtual-ai-office:workflow:v1'
 
 const SKILL_TYPES: SkillType[] = ['image', 'video', 'text', 'coding']
-const ACTIVE_TASK_STATUSES: TaskStatus[] = ['entering', 'running', 'review']
+const ACTIVE_TASK_STATUSES: TaskStatus[] = ['entering', 'running', 'review', 'needs_action']
 const QUEUE_TASK_STATUSES: TaskStatus[] = ['assigned', 'waiting_seat']
 
 const DEFAULT_SKILL_INSTRUCTIONS: Record<SkillType, string> = {
@@ -252,6 +252,23 @@ export class OfficeClientSource implements OfficeSource {
     return { ok: true }
   }
 
+  updateEmployeeModel(employeeId: string, modelId: string): TaskActionResult {
+    const employee = this.findEmployee(employeeId)
+    if (!employee) return { ok: false, reason: 'Karyawan tidak ditemukan.' }
+    if (!isLiveModelForTask(modelId, employee.skillType)) {
+      return {
+        ok: false,
+        reason: 'Model tidak mendukung tipe skill karyawan ini.',
+      }
+    }
+
+    const model = getModelOption(modelId)
+    const provider =
+      model?.provider ?? (modelId.startsWith('deepseek-') ? 'deepseek' : 'gemini')
+    this.patchEmployee(employeeId, { modelId, provider, updatedAt: now() })
+    return { ok: true }
+  }
+
   fireEmployee(employeeId: string) {
     const employee = this.findEmployee(employeeId)
     if (!employee) return
@@ -417,11 +434,50 @@ export class OfficeClientSource implements OfficeSource {
 
   retryTask(taskId: string) {
     const task = this.findTask(taskId)
-    if (!task || (task.status !== 'error' && task.status !== 'cancelled')) return
+    if (
+      !task ||
+      (task.status !== 'error' &&
+        task.status !== 'needs_action' &&
+        task.status !== 'cancelled')
+    ) {
+      return
+    }
 
     const employee = task.assignedEmployeeId
       ? this.findEmployee(task.assignedEmployeeId)
       : undefined
+
+    if (
+      task.status === 'needs_action' &&
+      task.seatId &&
+      employee &&
+      employee.skillType === task.skillType
+    ) {
+      this.clearTaskTimers(taskId)
+      this.patchTask(taskId, {
+        status: 'running',
+        assignedEmployeeId: employee.id,
+        seatId: task.seatId,
+        activity: 'thinking',
+        progress: 4,
+        startedAt: now(),
+        error: undefined,
+        approval: undefined,
+        output: undefined,
+        messages: [],
+        finishedAt: undefined,
+      })
+      this.scheduleTask(
+        taskId,
+        () => {
+          const current = this.findTask(taskId)
+          if (!current || current.status !== 'running') return
+          void this.runTaskGeneration(taskId)
+        },
+        650,
+      )
+      return
+    }
 
     if (employee && employee.skillType === task.skillType) {
       this.clearTaskTimers(taskId)
@@ -585,11 +641,18 @@ export class OfficeClientSource implements OfficeSource {
         .map((task) => task.seatId as string),
     )
 
-    // Task yang menunggu ACC tetap memegang bangku. Setelah reload atau
-    // perubahan state, kembalikan mereka ke bangku sebelum mengisi task baru.
+    // Task yang menunggu ACC atau keputusan setelah gagal tetap memegang
+    // bangku. Setelah reload, kembalikan mereka ke bangku sebelum mengisi
+    // task baru.
     for (const task of this.state.tasks) {
-      if (task.status !== 'review' || task.seatId) continue
-      const seat = getNextFreeSeat(active)
+      if (
+        (task.status !== 'review' && task.status !== 'needs_action') ||
+        task.seatId ||
+        !task.assignedEmployeeId
+      ) {
+        continue
+      }
+      const seat = getRandomFreeSeat(active)
       if (!seat) break
       active.add(seat.id)
       this.patchTask(task.id, { seatId: seat.id })
@@ -621,7 +684,7 @@ export class OfficeClientSource implements OfficeSource {
         this.patchTask(task.id, { seatId: undefined })
       }
 
-      const freeSeat = getNextFreeSeat(active)
+      const freeSeat = getRandomFreeSeat(active)
       if (!freeSeat) {
         if (task.status !== 'waiting_seat') {
           this.patchTask(task.id, { status: 'waiting_seat' })
@@ -882,19 +945,35 @@ export class OfficeClientSource implements OfficeSource {
 
   private failTask(taskId: string, message: string) {
     this.clearProgress(taskId)
+    const task = this.findTask(taskId)
+    const employee = task?.assignedEmployeeId
+      ? this.findEmployee(task.assignedEmployeeId)
+      : undefined
+    const canWait = Boolean(task?.seatId && employee)
+
     this.patchTask(taskId, {
-      status: 'error',
+      status: canWait ? 'needs_action' : 'error',
       activity: null,
       progress: 100,
       approval: undefined,
       error: message,
-      finishedAt: now(),
+      finishedAt: canWait ? undefined : now(),
     })
     this.appendMessage(taskId, {
       role: 'assistant',
       kind: 'note',
       text: `Task gagal: ${message}`,
     })
+
+    if (canWait) {
+      this.appendMessage(taskId, {
+        role: 'system',
+        kind: 'note',
+        text: 'Karyawan tetap di bangku. Pilih coba lagi atau assign task ke karyawan lain.',
+      })
+      return
+    }
+
     this.continueAfterTask(taskId)
   }
 
@@ -1126,16 +1205,17 @@ export class OfficeClientSource implements OfficeSource {
               task.status === 'entering' ||
               task.status === 'running'
             ) {
+              const canWait = Boolean(assignedExists && task.seatId)
               return {
                 ...task,
-                status: 'error',
+                status: canWait ? 'needs_action' : 'error',
                 error: 'Task terputus karena halaman dimuat ulang. Silakan retry.',
                 seatId: undefined,
                 activity: null,
                 progress: 100,
                 approval: undefined,
                 assignedEmployeeId: assignedExists ? assigned : undefined,
-                finishedAt: now(),
+                finishedAt: canWait ? undefined : now(),
               }
             }
 

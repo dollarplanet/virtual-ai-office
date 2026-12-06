@@ -1,7 +1,7 @@
 import { getSeat } from './seat-layout'
 import type { Employee, Task, VirtualEmployee } from './types'
 
-const ACTIVE_STATUSES = ['entering', 'running', 'review'] as const
+const ACTIVE_STATUSES = ['entering', 'running', 'review', 'needs_action'] as const
 
 export function activeTaskForEmployee(tasks: Task[], employeeId: string): Task | undefined {
   return tasks
@@ -41,6 +41,7 @@ export type RuntimeStatus =
   | 'using_tool'
   | 'generating'
   | 'review'
+  | 'error'
   | 'waiting_approval'
 
 export function employeeRuntime(employee: Employee, tasks: Task[]) {
@@ -70,6 +71,15 @@ export function employeeRuntime(employee: Employee, tasks: Task[]) {
       return {
         status: 'review' as RuntimeStatus,
         label: 'Menunggu ACC',
+        task: active,
+        queueCount: queue.length,
+        seatId: active.seatId,
+      }
+    }
+    if (active.status === 'needs_action') {
+      return {
+        status: 'error' as RuntimeStatus,
+        label: 'Task gagal · menunggu keputusan',
         task: active,
         queueCount: queue.length,
         seatId: active.seatId,
@@ -126,26 +136,30 @@ export function buildEmployeeViews(
         ? 'entering'
         : task.status === 'review'
           ? 'review'
-          : task.status === 'waiting_approval'
-            ? 'waiting_approval'
-            : task.activity === 'thinking'
-              ? 'thinking'
-              : task.activity === 'using_tool'
-                ? 'using_tool'
-                : 'generating'
+          : task.status === 'needs_action'
+            ? 'error'
+            : task.status === 'waiting_approval'
+              ? 'waiting_approval'
+              : task.activity === 'thinking'
+                ? 'thinking'
+                : task.activity === 'using_tool'
+                  ? 'using_tool'
+                  : 'generating'
 
     const currentTask =
       task.status === 'entering'
         ? `Menuju ${seat.label}`
         : task.status === 'review'
           ? 'Menunggu ACC pengguna'
-          : task.status === 'waiting_approval'
-            ? 'Menunggu persetujuan'
-            : task.activity === 'thinking'
-              ? 'Berpikir dan menyusun rencana'
-              : task.activity === 'using_tool'
-                ? 'Menggunakan tool'
-                : task.title
+          : task.status === 'needs_action'
+            ? 'Task gagal · menunggu keputusan'
+            : task.status === 'waiting_approval'
+              ? 'Menunggu persetujuan'
+              : task.activity === 'thinking'
+                ? 'Berpikir dan menyusun rencana'
+                : task.activity === 'using_tool'
+                  ? 'Menggunakan tool'
+                  : task.title
 
     views.push({
       sessionId: employee.id,

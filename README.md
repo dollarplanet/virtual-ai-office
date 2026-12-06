@@ -4,19 +4,20 @@ Ruang kerja 3D untuk mengelola karyawan AI dan task. Karyawan dipisahkan dari ta
 
 ## Model kerja
 
-- **Karyawan** punya tepat **satu tipe skill** (`gambar`, `video`, `teks`, `koding`) dan **satu model AI**.
-- Tipe skill, model, dan visual **terkunci setelah rekrut**.
+- **Karyawan** punya tepat **satu tipe skill** (`gambar`, `video`, `teks`, `koding`) dan satu model AI aktif.
+- Tipe skill dan visual **terkunci setelah rekrut**. **Model AI bisa diganti kapan saja** lewat drawer karyawan; model baru dipakai untuk task berikutnya atau saat retry.
 - Nama skill dan instruksi skill masih bisa diedit.
 - **Task dibuat terpisah** dan masuk backlog.
 - Task di-assign ke karyawan dengan tipe skill yang sama.
 - Setiap karyawan punya **antrian task** (FIFO).
 - **Karyawan unlimited**, tetapi hanya **9 yang bisa bekerja bersamaan** karena jumlah bangku tetap 9.
 - Karyawan hanya masuk kantor dan duduk saat mendapat task. Jika tidak ada bangku, task menunggu bangku (tidak tampil di scene).
+- Bangku kosong dipilih **secara acak** saat task mulai, bukan mengikuti urutan tetap.
 - Karyawan yang sedang duduk bisa **dipindah ke bangku kosong lain** lewat drawer karyawan; pekerjaan tetap berjalan.
 - Setelah generate selesai, task masuk **Menunggu ACC**. Karyawan tetap duduk di bangku sampai kamu menyetujui hasil atau meminta revisi.
 - **Revisi** mengirim catatan ke karyawan yang sama; karyawan mengerjakan ulang di bangku yang sama, lalu kembali menunggu ACC.
 - Setelah ACC, karyawan langsung mengambil task berikutnya tanpa meninggalkan bangku. Jika antrian habis, karyawan keluar dan bangku dibebaskan.
-- Task `error` langsung lanjut ke task berikutnya tanpa menunggu ACC; hasil gagal tetap tersimpan di riwayat.
+- Jika task gagal, karyawan **tetap duduk di bangku** menunggu keputusan: coba lagi dengan model saat ini, atau assign task ke karyawan lain.
 - Visual dibuat random saat hiring, disimpan, dan tidak berubah. Bisa diacak sebelum konfirmasi hire.
 - Visual karyawan berupa **karakter kartun natural**: kepala bulat besar, tubuh ramping membulat, tangan dan kaki halus.
 - Saat rekrut bisa memilih **gender (visual saja)**: laki-laki berambut pendek dengan kulit lebih gelap, perempuan berambut panjang dengan kulit lebih cerah. Reroll tetap mengikuti gender yang dipilih.
@@ -48,9 +49,10 @@ Antrian kosong → keluar, bangku bebas
 - Suasana kantor malam: lampu meja hangat, cahaya bulan dingin, dan pepohonan gelap di luar kantor.
 - Robot vacuum otomatis berkeliling ruangan, berbelok saat menabrak dinding atau furnitur.
 - Jam dinding di atas bangku menampilkan waktu lokal secara realtime (jam, menit, detik).
-- Task board: backlog, berjalan/antrian, riwayat.
+- Layar “Task ongoing” menampilkan ringkasan task aktif dan berganti task otomatis setiap 5 detik.
+- Task board: backlog, berjalan/perlu aksi, riwayat.
 - Assign task ke karyawan dari task board atau drawer karyawan.
-- Employee drawer: skill, model, task saat ini, antrian, riwayat, edit skill, pindah bangku, pecati.
+- Employee drawer: skill, model, task saat ini, antrian, riwayat, edit skill, ganti model, pindah bangku, pecati.
 - Hire: pilih gender visual (laki-laki/perempuan), acak visual, lalu rekrut.
 - Task drawer: instruksi, progress, output, ACC, revisi, assign, retry, cancel.
 - Generate live:
@@ -99,7 +101,8 @@ Key disimpan di `data/settings.json` (mode `0600`, di-ignore git). Browser hanya
 | `running` | Sedang dikerjakan |
 | `review` | Menunggu ACC atau revisi dari pengguna |
 | `done` | Selesai setelah ACC |
-| `error` | Gagal (bisa retry) |
+| `error` | Gagal (data lama/terminal) |
+| `needs_action` | Gagal; karyawan menunggu retry atau assign ulang |
 | `cancelled` | Dibatalkan |
 
 ## Endpoint
@@ -135,7 +138,7 @@ src/
 ## Batasan saat ini
 
 - State disimpan di `localStorage` (`virtual-ai-office:workflow:v1`).
-- Task yang sedang berjalan akan menjadi `error` jika halaman di-reload; bisa di-retry.
+- Task yang sedang berjalan akan menjadi `needs_action` jika halaman di-reload; karyawan menunggu keputusan retry atau assign ulang.
 - Task yang sedang menunggu ACC tetap tersimpan setelah reload; karyawan dikembalikan ke bangku saat tersedia.
 - Koding menghasilkan kode, belum menjalankan kode di sandbox.
 - Tidak ada memori antar-task; setiap task memakai instruksi task + skill karyawan.

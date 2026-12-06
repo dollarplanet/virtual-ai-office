@@ -14,6 +14,7 @@ const RUNTIME_COLOR: Record<string, string> = {
   using_tool: '#38bdf8',
   generating: '#fbbf24',
   review: '#f59e0b',
+  error: '#fb7185',
   waiting_approval: '#fb7185',
 }
 

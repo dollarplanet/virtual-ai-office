@@ -17,8 +17,8 @@ import {
 } from 'lucide-react'
 import { appearanceFromSeed, randomAppearanceSeed } from '@/office/appearance'
 import {
+  getAvailableModelsForSkill,
   getDefaultModelId,
-  getModelsForTask,
   type ModelOption,
 } from '@/office/models'
 import { TASK_META, TASK_ORDER } from '@/office/task-meta'
@@ -91,25 +91,9 @@ export function HirePanel({
     [appearanceSeed, gender],
   )
 
-  const models = useMemo(() => {
-    const staticForTask = getModelsForTask(skillType)
-    const deepseekModels = staticForTask.filter((model) => model.provider === 'deepseek')
-    const staticGemini = staticForTask.filter((model) => model.provider === 'gemini')
-    const dynamicGemini = geminiModels?.filter((model) =>
-      model.taskTypes.includes(skillType),
-    )
-    const gemini = dynamicGemini !== undefined ? dynamicGemini : staticGemini
-    return [...gemini, ...deepseekModels]
-  }, [geminiModels, skillType])
-
   const availableModels = useMemo(
-    () =>
-      models.filter((model) => {
-        if (model.provider === 'gemini') return providers?.gemini === true
-        if (model.provider === 'deepseek') return providers?.deepseek === true
-        return false
-      }),
-    [models, providers],
+    () => getAvailableModelsForSkill(skillType, geminiModels, providers),
+    [geminiModels, providers, skillType],
   )
 
   const selectedModel =
@@ -179,7 +163,7 @@ export function HirePanel({
               Karyawan baru
             </h2>
             <p className="mt-0.5 text-[10.5px] text-slate-400">
-              Skill type dan model dikunci setelah rekrut.
+              Skill type dikunci setelah rekrut, tetapi model bisa diganti nanti.
             </p>
           </div>
           <button

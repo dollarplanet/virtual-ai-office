@@ -6,7 +6,7 @@ import { OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { BENCHES, BEANBAGS, DESKS, ROOM, SEATS, SOFAS } from '@/office/seat-layout'
-import type { VirtualEmployee } from '@/office/types'
+import type { SprintTaskSummary, VirtualEmployee } from '@/office/types'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import { BeanBagUnit, BenchUnit, DeskUnit, SofaUnit } from './OfficeFurniture'
 import { OfficeRoom } from './OfficeRoom'
@@ -54,12 +54,14 @@ function CameraRig({ resetToken }: { resetToken: number }) {
 
 function SceneContents({
   employees,
+  sprintTasks,
   selectedId,
   showSeatMarkers,
   onSelect,
   resetToken,
 }: {
   employees: VirtualEmployee[]
+  sprintTasks: SprintTaskSummary[]
   selectedId: string | null
   showSeatMarkers: boolean
   onSelect: (sessionId: string | null) => void
@@ -83,7 +85,7 @@ function SceneContents({
       <color attach="background" args={['#050a12']} />
       <fog attach="fog" args={['#050a12', 32, 78]} />
 
-      <OfficeRoom />
+      <OfficeRoom sprintTasks={sprintTasks} />
 
       {DESKS.map((spec) => {
         const employee = occupied.get(spec.seatId)
@@ -140,12 +142,14 @@ function SceneContents({
 
 export function OfficeScene({
   employees,
+  sprintTasks,
   selectedId,
   showSeatMarkers,
   onSelect,
   resetToken,
 }: {
   employees: VirtualEmployee[]
+  sprintTasks: SprintTaskSummary[]
   selectedId: string | null
   showSeatMarkers: boolean
   onSelect: (sessionId: string | null) => void
@@ -166,6 +170,7 @@ export function OfficeScene({
       <Suspense fallback={null}>
         <SceneContents
           employees={employees}
+          sprintTasks={sprintTasks}
           selectedId={selectedId}
           showSeatMarkers={showSeatMarkers}
           onSelect={onSelect}

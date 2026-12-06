@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
-import { getFloorTexture, getWhiteboardTexture } from '@/lib/textures'
+import { getFloorTexture } from '@/lib/textures'
 import { ROOM } from '@/office/seat-layout'
+import type { SprintTaskSummary } from '@/office/types'
+import { SprintBoard } from './SprintBoard'
 
 const CLOCK_TICKS = Array.from({ length: 60 }, (_, index) => ({
   angle: (index / 60) * Math.PI * 2,
@@ -332,26 +334,6 @@ function WallClock() {
   )
 }
 
-function Whiteboard() {
-  const board = useMemo(() => getWhiteboardTexture(), [])
-  return (
-    <group position={[-4.65, 2.42, -5.9]}>
-      <mesh castShadow>
-        <boxGeometry args={[4.7, 2.5, 0.08]} />
-        <meshStandardMaterial color="#222b35" roughness={0.5} metalness={0.2} />
-      </mesh>
-      <mesh position={[0, 0, 0.05]}>
-        <planeGeometry args={[4.45, 2.25]} />
-        <meshStandardMaterial map={board ?? undefined} roughness={0.92} />
-      </mesh>
-      <mesh position={[0, -1.3, 0.08]} castShadow>
-        <boxGeometry args={[4.3, 0.05, 0.12]} />
-        <meshStandardMaterial color="#33404c" roughness={0.5} metalness={0.3} />
-      </mesh>
-    </group>
-  )
-}
-
 function WallFrames() {
   return (
     <group position={[6.86, 2.45, -0.65]} rotation={[0, -Math.PI / 2, 0]}>
@@ -375,7 +357,7 @@ function WallFrames() {
   )
 }
 
-export function OfficeRoom() {
+export function OfficeRoom({ sprintTasks }: { sprintTasks: SprintTaskSummary[] }) {
   const floor = useMemo(() => getFloorTexture(), [])
 
   return (
@@ -432,7 +414,7 @@ export function OfficeRoom() {
       </mesh>
 
       {/* Wall decor */}
-      <Whiteboard />
+      <SprintBoard tasks={sprintTasks} />
       <CorkBoard />
       <WallClock />
       <WallFrames />

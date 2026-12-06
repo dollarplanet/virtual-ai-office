@@ -234,6 +234,26 @@ export function getModelsForTask(taskType: TaskType): ModelOption[] {
   return MODEL_OPTIONS.filter((model) => model.taskTypes.includes(taskType))
 }
 
+export function getAvailableModelsForSkill(
+  skillType: TaskType,
+  geminiModels: ModelOption[] | null,
+  providers: { gemini: boolean; deepseek: boolean } | null,
+): ModelOption[] {
+  const staticForTask = getModelsForTask(skillType)
+  const deepseekModels = staticForTask.filter((model) => model.provider === 'deepseek')
+  const staticGemini = staticForTask.filter((model) => model.provider === 'gemini')
+  const dynamicGemini = geminiModels?.filter((model) =>
+    model.taskTypes.includes(skillType),
+  )
+  const gemini = dynamicGemini !== undefined ? dynamicGemini : staticGemini
+
+  return [...gemini, ...deepseekModels].filter((model) => {
+    if (model.provider === 'gemini') return providers?.gemini === true
+    if (model.provider === 'deepseek') return providers?.deepseek === true
+    return false
+  })
+}
+
 export function getDefaultModelId(taskType: TaskType): string {
   return DEFAULT_MODEL_BY_TASK[taskType]
 }

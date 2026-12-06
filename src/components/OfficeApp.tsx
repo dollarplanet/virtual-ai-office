@@ -67,6 +67,25 @@ export function OfficeApp() {
   const tasks = state.tasks ?? []
   const employeeViews = useMemo(() => buildEmployeeViews(employees, tasks), [employees, tasks])
   const activeSeats = employeeViews.length
+  const sprintTasks = useMemo(
+    () =>
+      tasks
+        .filter((task) =>
+          ['entering', 'running', 'review'].includes(task.status),
+        )
+        .map((task) => ({
+          id: task.id,
+          title: task.title,
+          instruction: task.instruction,
+          skillType: task.skillType,
+          status: task.status,
+          progress: task.progress,
+          employeeName: employees.find(
+            (employee) => employee.id === task.assignedEmployeeId,
+          )?.name,
+        })),
+    [employees, tasks],
+  )
   const queuedTaskCount = tasks.filter((task) =>
     ['assigned', 'waiting_seat'].includes(task.status),
   ).length
@@ -247,6 +266,15 @@ export function OfficeApp() {
     [notify, source],
   )
 
+  const handleUpdateModel = useCallback(
+    (employeeId: string, modelId: string): TaskActionResult => {
+      const result = source.updateEmployeeModel(employeeId, modelId)
+      if (result.ok) notify('Model karyawan diperbarui.', 'success')
+      return result
+    },
+    [notify, source],
+  )
+
   const handleReset = useCallback(() => {
     if (
       (employees.length > 0 || tasks.length > 0) &&
@@ -293,6 +321,7 @@ export function OfficeApp() {
       <div className="absolute inset-0">
         <OfficeScene
           employees={employeeViews}
+          sprintTasks={sprintTasks}
           selectedId={selectedEmployeeId}
           showSeatMarkers={sidebarTab === 'staff'}
           onSelect={(employeeId) => {
@@ -411,7 +440,10 @@ export function OfficeApp() {
         onAssign={handleAssign}
         onFire={handleFire}
         onUpdateSkill={handleUpdateSkill}
+        onUpdateModel={handleUpdateModel}
         onMoveSeat={handleMoveSeat}
+        providers={providers}
+        geminiModels={geminiModels}
       />
 
       <TaskDrawer

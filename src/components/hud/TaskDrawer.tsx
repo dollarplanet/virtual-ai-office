@@ -51,7 +51,10 @@ export function TaskDrawer({
     : undefined
   const model = employee ? getModelOption(employee.modelId) : undefined
   const canAssign =
-    task.status === 'backlog' || task.status === 'error' || task.status === 'cancelled'
+    task.status === 'backlog' ||
+    task.status === 'error' ||
+    task.status === 'needs_action' ||
+    task.status === 'cancelled'
   const canUnassign =
     task.status === 'assigned' || task.status === 'waiting_seat'
   const isHistory =
@@ -108,7 +111,11 @@ export function TaskDrawer({
                 {!isHistory && task.seatId
                   ? ` · ${task.seatId.replace('seat-', 'slot ')}`
                   : ''}
-                {!isHistory && task.queueOrder > 0 ? ` · antrian #${task.queueOrder}` : ''}
+                {!isHistory &&
+                task.queueOrder > 0 &&
+                (task.status === 'assigned' || task.status === 'waiting_seat')
+                  ? ` · antrian #${task.queueOrder}`
+                  : ''}
                 {!isHistory && task.revisions?.length
                   ? ` · revisi ${task.revisions.length}`
                   : ''}
@@ -159,6 +166,29 @@ export function TaskDrawer({
           />
         )}
 
+        {task.status === 'needs_action' && (
+          <div className="border-b border-rose-300/20 bg-rose-300/[0.07] px-4 py-3">
+            <p className="text-[11.5px] font-semibold text-rose-100">
+              Task gagal
+            </p>
+            <p className="mt-0.5 whitespace-pre-line text-[10px] leading-relaxed text-rose-200/75">
+              {task.error ?? 'Terjadi kesalahan saat mengerjakan task.'}
+            </p>
+            <p className="mt-1 text-[9.5px] leading-relaxed text-amber-200/70">
+              Karyawan tetap di bangku. Coba lagi dengan model saat ini, atau
+              assign task ini ke karyawan lain lewat pilihan di bawah.
+            </p>
+            <button
+              type="button"
+              onClick={() => onRetry(task.id)}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-rose-300/30 bg-rose-300/10 px-2.5 py-1.5 text-[10.5px] font-semibold text-rose-100 hover:bg-rose-300/20"
+            >
+              <RefreshCw size={12} />
+              Coba lagi
+            </button>
+          </div>
+        )}
+
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <TaskMessages messages={task.messages} />
         </div>
@@ -198,7 +228,9 @@ export function TaskDrawer({
                 Batalkan
               </button>
             )}
-            {(task.status === 'error' || task.status === 'cancelled') && (
+            {(task.status === 'error' ||
+              task.status === 'needs_action' ||
+              task.status === 'cancelled') && (
               <button
                 type="button"
                 onClick={() => onRetry(task.id)}
@@ -231,8 +263,13 @@ function AssignTaskControl({
   onAssign: (taskId: string, employeeId: string) => TaskActionResult
 }) {
   const compatible = useMemo(
-    () => employees.filter((employee) => employee.skillType === task.skillType),
-    [employees, task.skillType],
+    () =>
+      employees.filter(
+        (employee) =>
+          employee.skillType === task.skillType &&
+          employee.id !== task.assignedEmployeeId,
+      ),
+    [employees, task.assignedEmployeeId, task.skillType],
   )
   const [selected, setSelected] = useState(compatible[0]?.id ?? '')
   const [error, setError] = useState<string | null>(null)

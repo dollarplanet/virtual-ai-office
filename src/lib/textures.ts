@@ -314,7 +314,7 @@ export function getWhiteboardTexture() {
 
   ctx.fillStyle = 'rgba(15, 23, 42, 0.72)'
   ctx.font = 'bold 24px sans-serif'
-  ctx.fillText('Sprint minggu ini', 54, 64)
+  ctx.fillText('Task ongoing', 54, 64)
   ctx.font = '16px sans-serif'
   ctx.fillText('• Gambar: 3 konsep poster', 54, 104)
   ctx.fillText('• Video: storyboard 15 dtk', 54, 132)

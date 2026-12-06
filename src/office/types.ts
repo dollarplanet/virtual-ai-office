@@ -30,6 +30,7 @@ export type TaskStatus =
   | 'waiting_approval'
   | 'done'
   | 'error'
+  | 'needs_action'
   | 'cancelled'
 
 export type TaskActivity =
@@ -207,6 +208,16 @@ export interface TaskInput {
   title: string
   instruction: string
   skillType: SkillType
+}
+
+export interface SprintTaskSummary {
+  id: string
+  title: string
+  instruction: string
+  skillType: SkillType
+  status: TaskStatus
+  progress: number
+  employeeName?: string
 }
 
 export interface TaskActionResult {

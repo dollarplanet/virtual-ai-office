@@ -16,6 +16,7 @@ export interface OfficeSource {
     employeeId: string,
     input: { skillName: string; skillInstructions: string },
   ): TaskActionResult
+  updateEmployeeModel(employeeId: string, modelId: string): TaskActionResult
   fireEmployee(employeeId: string): void
   createTask(input: TaskInput): TaskActionResult
   assignTask(taskId: string, employeeId: string): TaskActionResult

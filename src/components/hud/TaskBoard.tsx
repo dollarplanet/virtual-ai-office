@@ -29,7 +29,9 @@ export function TaskBoard({
 
   const backlog = tasks.filter((task) => task.status === 'backlog')
   const active = tasks.filter((task) =>
-    ['assigned', 'waiting_seat', 'entering', 'running', 'review'].includes(task.status),
+    ['assigned', 'waiting_seat', 'entering', 'running', 'review', 'needs_action'].includes(
+      task.status,
+    ),
   )
   const history = tasks
     .filter((task) => ['done', 'error', 'cancelled'].includes(task.status))
@@ -137,7 +139,7 @@ export function TaskBoard({
         />
 
         <TaskSection
-          title="Berjalan & Antrian"
+          title="Berjalan & Perlu Aksi"
           tasks={active}
           employees={employees}
           onAssign={onAssign}
@@ -224,7 +226,11 @@ function TaskCard({
     ? employees.find((employee) => employee.id === task.assignedEmployeeId)
     : undefined
   const SkillIcon = skill.icon
-  const canAssign = task.status === 'backlog' || task.status === 'error' || task.status === 'cancelled'
+  const canAssign =
+    task.status === 'backlog' ||
+    task.status === 'error' ||
+    task.status === 'needs_action' ||
+    task.status === 'cancelled'
 
   return (
     <div
@@ -261,7 +267,9 @@ function TaskCard({
             {assigned ? (
               <>
                 <span className="text-slate-400">{assigned.name}</span>
-                {!history && task.queueOrder > 0 && <span>· antrian #{task.queueOrder}</span>}
+                {!history && task.queueOrder > 0 && (task.status === 'assigned' || task.status === 'waiting_seat') && (
+                  <span>· antrian #{task.queueOrder}</span>
+                )}
                 {task.seatId && <span>· {task.seatId.replace('seat-', 'slot ')}</span>}
               </>
             ) : task.assignedEmployeeId ? (
@@ -271,8 +279,10 @@ function TaskCard({
             )}
           </div>
         </div>
-        {task.status === 'error' && task.error && (
-          <span className="shrink-0 text-[8.5px] text-rose-300/80">error</span>
+        {(task.status === 'error' || task.status === 'needs_action') && task.error && (
+          <span className="shrink-0 text-[8.5px] text-rose-300/80">
+            {task.status === 'needs_action' ? 'perlu aksi' : 'error'}
+          </span>
         )}
       </div>
 
@@ -293,8 +303,13 @@ function AssignControl({
   onAssign: (taskId: string, employeeId: string) => TaskActionResult
 }) {
   const compatible = useMemo(
-    () => employees.filter((employee) => employee.skillType === task.skillType),
-    [employees, task.skillType],
+    () =>
+      employees.filter(
+        (employee) =>
+          employee.skillType === task.skillType &&
+          employee.id !== task.assignedEmployeeId,
+      ),
+    [employees, task.assignedEmployeeId, task.skillType],
   )
   const [selected, setSelected] = useState(compatible[0]?.id ?? '')
   const [error, setError] = useState<string | null>(null)

@@ -9,7 +9,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { getModelOption } from '@/office/models'
+import { getAvailableModelsForSkill, getModelOption, type ModelOption } from '@/office/models'
 import { SEATS, SEAT_TYPE_META, getSeat } from '@/office/seat-layout'
 import {
   activeTaskForEmployee,
@@ -28,7 +28,10 @@ export function EmployeeDrawer({
   onAssign,
   onFire,
   onUpdateSkill,
+  onUpdateModel,
   onMoveSeat,
+  providers,
+  geminiModels,
 }: {
   employee: Employee | null
   tasks: Task[]
@@ -40,7 +43,10 @@ export function EmployeeDrawer({
     employeeId: string,
     input: { skillName: string; skillInstructions: string },
   ) => TaskActionResult
+  onUpdateModel: (employeeId: string, modelId: string) => TaskActionResult
   onMoveSeat: (employeeId: string, seatId: string) => TaskActionResult
+  providers: { gemini: boolean; deepseek: boolean } | null
+  geminiModels: ModelOption[] | null
 }) {
   if (!employee) {
     return <div className="pointer-events-none absolute inset-y-4 right-4 z-40 w-[420px]" />
@@ -88,13 +94,15 @@ export function EmployeeDrawer({
                   className="status-pill"
                   style={{
                     color:
-                      runtime.status === 'review'
-                        ? '#fbbf24'
-                        : runtime.status === 'waiting_approval'
-                          ? '#fb7185'
-                          : runtime.status === 'idle'
-                            ? '#94a3b8'
-                            : '#7dd3fc',
+                      runtime.status === 'error'
+                        ? '#fb7185'
+                        : runtime.status === 'review'
+                          ? '#fbbf24'
+                          : runtime.status === 'waiting_approval'
+                            ? '#fb7185'
+                            : runtime.status === 'idle'
+                              ? '#94a3b8'
+                              : '#7dd3fc',
                   }}
                 >
                   {runtime.label}
@@ -122,6 +130,13 @@ export function EmployeeDrawer({
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
           <SkillEditor employee={employee} onSave={onUpdateSkill} />
+
+          <ModelEditor
+            employee={employee}
+            providers={providers}
+            geminiModels={geminiModels}
+            onSave={onUpdateModel}
+          />
 
           <MoveSeatControl employee={employee} tasks={tasks} onMoveSeat={onMoveSeat} />
 
@@ -232,7 +247,7 @@ function SkillEditor({
           {employee.skillInstructions}
         </p>
         <p className="mt-1 text-[8.5px] text-slate-600">
-          Tipe skill dan model terkunci.
+          Tipe skill terkunci. Model bisa diganti di bawah.
         </p>
       </div>
     )
@@ -284,6 +299,130 @@ function SkillEditor({
           Batal
         </button>
       </div>
+    </div>
+  )
+}
+
+function ModelEditor({
+  employee,
+  providers,
+  geminiModels,
+  onSave,
+}: {
+  employee: Employee
+  providers: { gemini: boolean; deepseek: boolean } | null
+  geminiModels: ModelOption[] | null
+  onSave: (employeeId: string, modelId: string) => TaskActionResult
+}) {
+  const available = useMemo(
+    () =>
+      getAvailableModelsForSkill(
+        employee.skillType,
+        geminiModels,
+        providers,
+      ),
+    [employee.skillType, geminiModels, providers],
+  )
+  const currentModel = getModelOption(employee.modelId)
+  const currentOption: ModelOption =
+    currentModel ?? {
+      id: employee.modelId,
+      label: employee.modelId,
+      provider: employee.provider === 'deepseek' ? 'deepseek' : 'gemini',
+      taskTypes: [employee.skillType],
+      description: '',
+    }
+  const options = useMemo(
+    () =>
+      available.some((model) => model.id === currentOption.id)
+        ? available
+        : [currentOption, ...available],
+    [available, currentOption],
+  )
+
+  const [selected, setSelected] = useState(employee.modelId)
+  const [feedback, setFeedback] = useState<{ text: string; ok: boolean } | null>(
+    null,
+  )
+
+  useEffect(() => {
+    setSelected(employee.modelId)
+    setFeedback(null)
+  }, [employee.id, employee.modelId])
+
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+      <div className="flex items-center justify-between">
+        <span className="hud-kicker">Model AI</span>
+        <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8.5px] text-slate-300">
+          {currentOption.label}
+        </span>
+      </div>
+      <p className="mt-0.5 text-[9px] text-slate-500">
+        Model baru dipakai untuk task berikutnya atau saat retry.
+      </p>
+
+      {options.length > 0 ? (
+        <div className="mt-2 flex items-center gap-1.5">
+          <div className="relative min-w-0 flex-1">
+            <select
+              value={selected}
+              onChange={(event) => {
+                setSelected(event.target.value)
+                setFeedback(null)
+              }}
+              className="input-field appearance-none py-1.5 pr-7 text-[10px]"
+            >
+              {options.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.label}
+                  {model.provider === 'deepseek' ? ' · DeepSeek' : ' · Gemini'}
+                </option>
+              ))}
+            </select>
+            <ChevronDown
+              size={11}
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-500"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={!selected || selected === employee.modelId}
+            onClick={() => {
+              const result = onSave(employee.id, selected)
+              setFeedback({
+                text: result.ok
+                  ? 'Model karyawan diperbarui.'
+                  : result.reason ?? 'Gagal mengganti model.',
+                ok: result.ok,
+              })
+            }}
+            className="btn-primary h-8 shrink-0 px-2.5 text-[10px] disabled:opacity-40"
+          >
+            Ganti
+          </button>
+        </div>
+      ) : (
+        <p className="mt-2 text-[9px] text-amber-300/80">
+          Tidak ada model aktif untuk tipe skill ini. Atur API key di Pengaturan.
+        </p>
+      )}
+
+      {options.length > 0 && available.length === 0 && (
+        <p className="mt-1 text-[8.5px] text-amber-300/80">
+          Tidak ada model aktif lain. Atur API key di Pengaturan untuk menambah pilihan.
+        </p>
+      )}
+
+      {feedback && (
+        <p
+          className={`mt-1 text-[8.5px] ${
+            feedback.ok ? 'text-emerald-300' : 'text-rose-300'
+          }`}
+        >
+          {feedback.text}
+        </p>
+      )}
     </div>
   )
 }
