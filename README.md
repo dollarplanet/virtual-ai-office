@@ -12,6 +12,7 @@ Ruang kerja 3D untuk mengelola karyawan AI dan task. Karyawan dipisahkan dari ta
 - Setiap karyawan punya **antrian task** (FIFO).
 - **Karyawan unlimited**, tetapi hanya **9 yang bisa bekerja bersamaan** karena jumlah bangku tetap 9.
 - Karyawan hanya masuk kantor dan duduk saat mendapat task. Jika tidak ada bangku, task menunggu bangku (tidak tampil di scene).
+- Karyawan yang sedang duduk bisa **dipindah ke bangku kosong lain** lewat drawer karyawan; pekerjaan tetap berjalan.
 - Setelah generate selesai, task masuk **Menunggu ACC**. Karyawan tetap duduk di bangku sampai kamu menyetujui hasil atau meminta revisi.
 - **Revisi** mengirim catatan ke karyawan yang sama; karyawan mengerjakan ulang di bangku yang sama, lalu kembali menunggu ACC.
 - Setelah ACC, karyawan langsung mengambil task berikutnya tanpa meninggalkan bangku. Jika antrian habis, karyawan keluar dan bangku dibebaskan.
@@ -37,10 +38,13 @@ Antrian kosong → keluar, bangku bebas
 
 ## Fitur
 
-- 9 bangku: 5 meja, 2 bangku panjang, 2 sofa.
+- 9 bangku: 2 meja, 2 bangku panjang, 2 sofa, dan 3 bean bag yang menyebar di tengah ruangan; ditata compact dalam ruangan isometric dua dinding tanpa pintu masuk.
+- Bean bag: karyawan duduk di permukaan bean bag (tidak tenggelam) dan memangku laptop saat bekerja.
+- Kamera isometric: hanya zoom dan pan (tanpa rotasi), dengan tombol reset kamera.
+- Suasana kantor malam: lampu meja hangat, cahaya bulan dingin, dan pepohonan gelap di luar kantor.
 - Task board: backlog, berjalan/antrian, riwayat.
 - Assign task ke karyawan dari task board atau drawer karyawan.
-- Employee drawer: skill, model, task saat ini, antrian, riwayat, edit skill, pecati.
+- Employee drawer: skill, model, task saat ini, antrian, riwayat, edit skill, pindah bangku, pecati.
 - Task drawer: instruksi, progress, output, ACC, revisi, assign, retry, cancel.
 - Generate live:
   - Gambar/video: Gemini.

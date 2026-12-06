@@ -31,16 +31,18 @@ function Arm({
   color,
   active,
   sit,
+  workingReach = -0.55,
 }: {
   side: 'left' | 'right'
   color: string
   active: boolean
   sit: RefObject<number>
+  workingReach?: number
 }) {
   const arm = useRef<THREE.Group>(null)
   useFrame((state) => {
     if (!arm.current) return
-    const reach = active ? -0.55 : -0.1
+    const reach = active ? workingReach : -0.1
     const sway = active ? Math.sin(state.clock.elapsedTime * 4 + (side === 'left' ? 0 : 1.4)) * 0.05 : 0
     arm.current.rotation.x = THREE.MathUtils.lerp(reach, -0.08, 1 - (sit.current ?? 0)) + sway
     arm.current.rotation.z = side === 'left' ? 0.12 : -0.12
@@ -231,8 +233,8 @@ export function EmployeeAvatar({
             <meshStandardMaterial color="#0b1119" roughness={0.5} />
           </mesh>
 
-          <Arm side="left" color={bodyColor} active={isWorking} sit={sit} />
-          <Arm side="right" color={bodyColor} active={isWorking} sit={sit} />
+          <Arm side="left" color={bodyColor} active={isWorking} sit={sit} workingReach={seat.type === 'beanbag' ? -0.95 : -0.55} />
+          <Arm side="right" color={bodyColor} active={isWorking} sit={sit} workingReach={seat.type === 'beanbag' ? -0.95 : -0.55} />
 
           <group position={[0, 0.9, 0]}>
             <mesh castShadow>

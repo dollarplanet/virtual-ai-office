@@ -24,6 +24,7 @@ export interface OfficeSource {
   retryTask(taskId: string): void
   approveTask(taskId: string): TaskActionResult
   requestRevision(taskId: string, note: string): TaskActionResult
+  moveEmployeeToSeat(employeeId: string, seatId: string): TaskActionResult
   reset(): void
 }
 

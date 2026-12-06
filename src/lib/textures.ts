@@ -351,7 +351,7 @@ export function getFloorTexture() {
   const ctx = canvas.getContext('2d')
   if (!ctx) return null
 
-  ctx.fillStyle = '#232b34'
+  ctx.fillStyle = '#6d5a45'
   ctx.fillRect(0, 0, 512, 512)
   const plank = 64
   for (let row = 0; row < 8; row += 1) {
@@ -359,13 +359,13 @@ export function getFloorTexture() {
     for (let col = -1; col < 5; col += 1) {
       const x = offset + col * 128
       const y = row * plank
-      const shade = 30 + ((row * 13 + col * 7) % 16)
-      ctx.fillStyle = `rgb(${shade + 8}, ${shade + 12}, ${shade + 17})`
+      const shade = 112 + ((row * 13 + col * 7) % 18)
+      ctx.fillStyle = `rgb(${shade + 26}, ${shade + 12}, ${shade - 10})`
       ctx.fillRect(x + 2, y + 2, 124, plank - 4)
-      ctx.strokeStyle = 'rgba(0,0,0,0.42)'
+      ctx.strokeStyle = 'rgba(28, 18, 10, 0.35)'
       ctx.lineWidth = 2
       ctx.strokeRect(x + 1, y + 1, 126, plank - 2)
-      ctx.strokeStyle = 'rgba(255,255,255,0.025)'
+      ctx.strokeStyle = 'rgba(255, 240, 210, 0.05)'
       ctx.lineWidth = 1
       for (let line = 0; line < 3; line += 1) {
         ctx.beginPath()
@@ -376,7 +376,7 @@ export function getFloorTexture() {
     }
   }
 
-  ctx.fillStyle = 'rgba(4, 8, 12, 0.22)'
+  ctx.fillStyle = 'rgba(20, 12, 6, 0.18)'
   ctx.fillRect(0, 0, 512, 512)
 
   const texture = finalize(canvas)

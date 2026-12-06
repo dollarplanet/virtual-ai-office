@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react'
 import { getModelOption } from '@/office/models'
+import { SEATS, SEAT_TYPE_META, getSeat } from '@/office/seat-layout'
 import {
   activeTaskForEmployee,
   employeeRuntime,
@@ -27,6 +28,7 @@ export function EmployeeDrawer({
   onAssign,
   onFire,
   onUpdateSkill,
+  onMoveSeat,
 }: {
   employee: Employee | null
   tasks: Task[]
@@ -38,6 +40,7 @@ export function EmployeeDrawer({
     employeeId: string,
     input: { skillName: string; skillInstructions: string },
   ) => TaskActionResult
+  onMoveSeat: (employeeId: string, seatId: string) => TaskActionResult
 }) {
   if (!employee) {
     return <div className="pointer-events-none absolute inset-y-4 right-4 z-40 w-[420px]" />
@@ -119,6 +122,8 @@ export function EmployeeDrawer({
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
           <SkillEditor employee={employee} onSave={onUpdateSkill} />
+
+          <MoveSeatControl employee={employee} tasks={tasks} onMoveSeat={onMoveSeat} />
 
           <div>
             <div className="mb-1.5 flex items-center justify-between">
@@ -281,6 +286,134 @@ function SkillEditor({
           Batal
         </button>
       </div>
+    </div>
+  )
+}
+
+function MoveSeatControl({
+  employee,
+  tasks,
+  onMoveSeat,
+}: {
+  employee: Employee
+  tasks: Task[]
+  onMoveSeat: (employeeId: string, seatId: string) => TaskActionResult
+}) {
+  const currentTask = tasks.find(
+    (task) =>
+      task.assignedEmployeeId === employee.id &&
+      ['entering', 'running', 'review'].includes(task.status),
+  )
+  const currentSeatId = currentTask?.seatId
+
+  const occupiedSeats = useMemo(() => {
+    const occupied = new Map<string, string>()
+    for (const task of tasks) {
+      if (!task.seatId || task.id === currentTask?.id) continue
+      if (!['entering', 'running', 'review'].includes(task.status)) continue
+      occupied.set(task.seatId, task.id)
+    }
+    return occupied
+  }, [currentTask?.id, tasks])
+
+  const freeSeats = useMemo(
+    () =>
+      SEATS.filter(
+        (seat) => seat.id !== currentSeatId && !occupiedSeats.has(seat.id),
+      ),
+    [currentSeatId, occupiedSeats],
+  )
+
+  const [selected, setSelected] = useState('')
+  const [feedback, setFeedback] = useState<{ text: string; ok: boolean } | null>(
+    null,
+  )
+
+  useEffect(() => {
+    if (selected && !freeSeats.some((seat) => seat.id === selected)) {
+      setSelected('')
+      setFeedback(null)
+    }
+  }, [freeSeats, selected])
+
+  if (!currentSeatId) return null
+
+  const currentSeat = getSeat(currentSeatId)
+
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+      <div className="flex items-center justify-between">
+        <span className="hud-kicker">Pindah bangku</span>
+        <span className="text-[8.5px] text-slate-500">
+          Sekarang: {currentSeat?.label ?? 'Bangku'}
+        </span>
+      </div>
+      <p className="mt-0.5 text-[9px] text-slate-500">
+        Karyawan tetap bekerja saat dipindah ke bangku kosong.
+      </p>
+
+      {freeSeats.length === 0 ? (
+        <p className="mt-2 text-[9px] text-amber-300/80">
+          Tidak ada bangku kosong untuk dipindah.
+        </p>
+      ) : (
+        <div className="mt-2 flex items-center gap-1.5">
+          <div className="relative min-w-0 flex-1">
+            <select
+              value={selected}
+              onChange={(event) => {
+                setSelected(event.target.value)
+                setFeedback(null)
+              }}
+              className="input-field appearance-none py-1.5 pr-7 text-[10px]"
+            >
+              <option value="">Pilih bangku kosong...</option>
+              {SEATS.map((seat) => {
+                const isCurrent = seat.id === currentSeatId
+                const isOccupied = occupiedSeats.has(seat.id)
+                return (
+                  <option key={seat.id} value={seat.id} disabled={isCurrent || isOccupied}>
+                    {seat.label} · {SEAT_TYPE_META[seat.type].short}
+                    {isCurrent ? ' (sekarang)' : isOccupied ? ' (dipakai)' : ''}
+                  </option>
+                )
+              })}
+            </select>
+            <ChevronDown
+              size={11}
+              className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-slate-500"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={!selected}
+            onClick={() => {
+              if (!selected) return
+              const result = onMoveSeat(employee.id, selected)
+              setFeedback({
+                text: result.ok
+                  ? 'Karyawan dipindah ke bangku baru.'
+                  : result.reason ?? 'Gagal memindahkan karyawan.',
+                ok: result.ok,
+              })
+              if (result.ok) setSelected('')
+            }}
+            className="btn-primary h-8 shrink-0 px-2.5 text-[10px] disabled:opacity-40"
+          >
+            Pindah
+          </button>
+        </div>
+      )}
+
+      {feedback && (
+        <p
+          className={`mt-1 text-[8.5px] ${
+            feedback.ok ? 'text-emerald-300' : 'text-rose-300'
+          }`}
+        >
+          {feedback.text}
+        </p>
+      )}
     </div>
   )
 }

@@ -9,7 +9,7 @@ import {
 } from './models'
 import type { OfficeSource } from './office-source'
 import { createServerSnapshot } from './office-source'
-import { getNextFreeSeat } from './seat-layout'
+import { getNextFreeSeat, getSeat } from './seat-layout'
 import type {
   ChatMessage,
   Employee,
@@ -527,6 +527,39 @@ export class OfficeClientSource implements OfficeSource {
     }
 
     return { ok: true, taskId }
+  }
+
+  moveEmployeeToSeat(employeeId: string, seatId: string): TaskActionResult {
+    const employee = this.findEmployee(employeeId)
+    if (!employee) return { ok: false, reason: 'Karyawan tidak ditemukan.' }
+
+    const seat = getSeat(seatId)
+    if (!seat) return { ok: false, reason: 'Bangku tidak ditemukan.' }
+
+    const current = this.state.tasks.find(
+      (task) =>
+        task.assignedEmployeeId === employeeId &&
+        ACTIVE_TASK_STATUSES.includes(task.status),
+    )
+    if (!current || !current.seatId) {
+      return { ok: false, reason: 'Karyawan sedang tidak duduk di bangku.' }
+    }
+    if (current.seatId === seatId) {
+      return { ok: false, reason: 'Karyawan sudah berada di bangku ini.' }
+    }
+
+    const occupied = this.state.tasks.some(
+      (task) =>
+        task.id !== current.id &&
+        ACTIVE_TASK_STATUSES.includes(task.status) &&
+        task.seatId === seatId,
+    )
+    if (occupied) {
+      return { ok: false, reason: 'Bangku sudah dipakai karyawan lain.' }
+    }
+
+    this.patchTask(current.id, { seatId })
+    return { ok: true, taskId: current.id }
   }
 
   reset() {

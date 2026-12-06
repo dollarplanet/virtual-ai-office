@@ -1,5 +1,6 @@
 import {
   Armchair,
+  Bean,
   Clapperboard,
   Code2,
   FileText,
@@ -255,4 +256,5 @@ export const SEAT_ICON: Record<SeatType, LucideIcon> = {
   desk: Monitor,
   bench: Armchair,
   sofa: Sofa,
+  beanbag: Bean,
 }

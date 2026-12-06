@@ -238,6 +238,15 @@ export function OfficeApp() {
     [notify, source],
   )
 
+  const handleMoveSeat = useCallback(
+    (employeeId: string, seatId: string): TaskActionResult => {
+      const result = source.moveEmployeeToSeat(employeeId, seatId)
+      if (result.ok) notify('Karyawan dipindah ke bangku baru.', 'success')
+      return result
+    },
+    [notify, source],
+  )
+
   const handleReset = useCallback(() => {
     if (
       (employees.length > 0 || tasks.length > 0) &&
@@ -402,6 +411,7 @@ export function OfficeApp() {
         onAssign={handleAssign}
         onFire={handleFire}
         onUpdateSkill={handleUpdateSkill}
+        onMoveSeat={handleMoveSeat}
       />
 
       <TaskDrawer

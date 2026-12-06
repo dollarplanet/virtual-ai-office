@@ -3,11 +3,12 @@
 import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
+import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
-import { BENCHES, DESKS, ROOM, SEATS, SOFAS } from '@/office/seat-layout'
+import { BENCHES, BEANBAGS, DESKS, ROOM, SEATS, SOFAS } from '@/office/seat-layout'
 import type { VirtualEmployee } from '@/office/types'
 import { EmployeeAvatar } from './EmployeeAvatar'
-import { BenchUnit, DeskUnit, SofaUnit } from './OfficeFurniture'
+import { BeanBagUnit, BenchUnit, DeskUnit, SofaUnit } from './OfficeFurniture'
 import { OfficeRoom } from './OfficeRoom'
 import { SeatMarker } from './SeatMarker'
 
@@ -27,13 +28,25 @@ function CameraRig({ resetToken }: { resetToken: number }) {
       ref={controls}
       makeDefault
       target={ROOM.target}
-      enablePan={false}
+      enableRotate={false}
+      enablePan
+      enableZoom
+      screenSpacePanning
+      panSpeed={0.75}
+      zoomSpeed={0.85}
+      minDistance={22}
+      maxDistance={50}
       enableDamping
       dampingFactor={0.08}
-      minDistance={10}
-      maxDistance={34}
-      minPolarAngle={0.32}
-      maxPolarAngle={1.36}
+      mouseButtons={{
+        LEFT: THREE.MOUSE.PAN,
+        MIDDLE: THREE.MOUSE.DOLLY,
+        RIGHT: THREE.MOUSE.PAN,
+      }}
+      touches={{
+        ONE: THREE.TOUCH.PAN,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      }}
     />
   )
 }
@@ -66,8 +79,8 @@ function SceneContents({
 
   return (
     <>
-      <color attach="background" args={['#0a1119']} />
-      <fog attach="fog" args={['#0a1119', 34, 62]} />
+      <color attach="background" args={['#050a12']} />
+      <fog attach="fog" args={['#050a12', 32, 78]} />
 
       <OfficeRoom />
 
@@ -89,6 +102,14 @@ function SceneContents({
 
       {SOFAS.map((spec) => (
         <SofaUnit key={spec.id} spec={spec} taskBySeat={taskBySeat} />
+      ))}
+
+      {BEANBAGS.map((spec) => (
+        <BeanBagUnit
+          key={spec.id}
+          spec={spec}
+          taskType={taskBySeat.get(spec.seatId)}
+        />
       ))}
 
       {emptySeats.map((seat) => (
@@ -131,7 +152,7 @@ export function OfficeScene({
     <Canvas
       shadows="percentage"
       dpr={[1, 1.8]}
-      camera={{ position: ROOM.camera, fov: 48, near: 0.1, far: 100 }}
+      camera={{ position: ROOM.camera, fov: 32, near: 0.1, far: 180 }}
       gl={{ antialias: true, powerPreference: 'high-performance' }}
       onCreated={({ gl }) => {
         gl.toneMappingExposure = 1.18

@@ -35,7 +35,7 @@ export function StatusLegend() {
           const meta = SEAT_TYPE_META[type]
           const Icon = SEAT_ICON[type]
           return (
-            <span key={type} className="flex items-center gap-1 text-[9.5px] text-slate-500">
+            <span key={type} className="flex items-center gap-1 whitespace-nowrap text-[9.5px] text-slate-500">
               <Icon size={10} />
               {SEAT_COUNTS[type]} {meta.short}
             </span>

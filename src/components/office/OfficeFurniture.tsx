@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import * as THREE from 'three'
 import { getScreenTexture } from '@/lib/textures'
 import { getSeat } from '@/office/seat-layout'
-import type { BenchSpec, DeskSpec, SofaSpec, TaskType } from '@/office/types'
+import type { BeanBagSpec, BenchSpec, DeskSpec, SofaSpec, TaskType } from '@/office/types'
 
 function Screen({
   kind,
@@ -246,6 +246,43 @@ export function BenchUnit({
   )
 }
 
+export function BeanBagUnit({
+  spec,
+  taskType,
+}: {
+  spec: BeanBagSpec
+  taskType?: TaskType
+}) {
+  return (
+    <group position={spec.position} rotation={[0, spec.rotation, 0]}>
+      <mesh position={[0, 0.3, 0]} scale={[1.12, 0.52, 1.06]} castShadow receiveShadow>
+        <sphereGeometry args={[0.74, 22, 16]} />
+        <meshStandardMaterial color={spec.color} roughness={0.98} />
+      </mesh>
+      <mesh position={[0, 0.64, -0.32]} scale={[1.05, 1.15, 0.8]} castShadow>
+        <sphereGeometry args={[0.66, 20, 16]} />
+        <meshStandardMaterial color={spec.color} roughness={0.98} />
+      </mesh>
+      {[-0.56, 0.56].map((x) => (
+        <mesh key={x} position={[x, 0.44, 0.02]} scale={[0.72, 0.95, 0.86]} castShadow>
+          <sphereGeometry args={[0.42, 16, 12]} />
+          <meshStandardMaterial color={spec.color} roughness={0.98} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.22, 0.4]} scale={[1.1, 0.4, 0.55]} castShadow>
+        <sphereGeometry args={[0.42, 18, 14]} />
+        <meshStandardMaterial color={spec.color} roughness={0.98} />
+      </mesh>
+
+      {taskType && (
+        <group position={[0, 0.8, 0.46]} rotation={[0, Math.PI, 0]} scale={0.92}>
+          <Laptop kind={taskType} position={[0, 0, 0]} />
+        </group>
+      )}
+    </group>
+  )
+}
+
 export function SofaUnit({
   spec,
   taskBySeat,
@@ -257,25 +294,25 @@ export function SofaUnit({
     <group position={spec.position} rotation={[0, spec.rotation, 0]}>
       <mesh position={[0, 0.22, 0]} castShadow receiveShadow>
         <boxGeometry args={[2.9, 0.36, 1.2]} />
-        <meshStandardMaterial color="#4c3d56" roughness={0.92} />
+        <meshStandardMaterial color="#3c4658" roughness={0.92} />
       </mesh>
       <mesh position={[0, 0.45, -0.08]} castShadow receiveShadow>
         <boxGeometry args={[2.55, 0.16, 0.95]} />
-        <meshStandardMaterial color="#5d4a68" roughness={0.95} />
+        <meshStandardMaterial color="#4d596c" roughness={0.95} />
       </mesh>
       <mesh position={[0, 0.79, 0.5]} castShadow>
         <boxGeometry args={[2.9, 0.82, 0.22]} />
-        <meshStandardMaterial color="#4c3d56" roughness={0.92} />
+        <meshStandardMaterial color="#394252" roughness={0.92} />
       </mesh>
       {[-1.47, 1.47].map((x) => (
         <mesh key={x} position={[x, 0.53, 0]} castShadow>
           <boxGeometry args={[0.22, 0.62, 1.2]} />
-          <meshStandardMaterial color="#443650" roughness={0.92} />
+          <meshStandardMaterial color="#333c4c" roughness={0.92} />
         </mesh>
       ))}
       {[
-        [-0.78, 0.62, 0.2, '#c084fc'],
-        [0.82, 0.62, 0.2, '#f0abfc'],
+        [-0.78, 0.62, 0.2, '#7b8aa3'],
+        [0.82, 0.62, 0.2, '#a7b4c6'],
       ].map(([x, y, z, color], index) => (
         <mesh key={index} position={[x as number, y as number, z as number]} rotation={[0, 0.2, 0.1]} castShadow>
           <boxGeometry args={[0.48, 0.42, 0.14]} />

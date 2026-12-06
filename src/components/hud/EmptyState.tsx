@@ -60,8 +60,8 @@ export function EmptyState({
         </div>
 
         <p className="mt-4 text-[10px] text-slate-500">
-          {SEAT_COUNTS.desk} meja · {SEAT_COUNTS.bench} bangku · {SEAT_COUNTS.sofa} sofa · 9
-          bekerja bersamaan · karyawan unlimited
+          {SEAT_COUNTS.desk} meja · {SEAT_COUNTS.bench} bangku · {SEAT_COUNTS.sofa} sofa ·{' '}
+          {SEAT_COUNTS.beanbag} bean bag · 9 bekerja bersamaan · karyawan unlimited
         </p>
 
         <div className="mt-5 flex flex-col gap-2 sm:flex-row">

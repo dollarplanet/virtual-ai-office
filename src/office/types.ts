@@ -2,7 +2,7 @@ export type TaskType = 'image' | 'video' | 'text' | 'coding'
 
 export type SkillType = TaskType
 
-export type SeatType = 'desk' | 'bench' | 'sofa'
+export type SeatType = 'desk' | 'bench' | 'sofa' | 'beanbag'
 
 export type ProviderId = 'gemini' | 'deepseek' | 'pending'
 
@@ -73,6 +73,14 @@ export interface SofaSpec {
   position: [number, number, number]
   rotation: number
   seatIds: string[]
+}
+
+export interface BeanBagSpec {
+  id: string
+  position: [number, number, number]
+  rotation: number
+  seatId: string
+  color: string
 }
 
 export interface AppearanceProfile {

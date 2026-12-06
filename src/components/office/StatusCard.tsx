@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { PROVIDER_META, SEAT_ICON, STATUS_META, TASK_META } from '@/office/task-meta'
+import { SEAT_TYPE_META } from '@/office/seat-layout'
 import type { VirtualEmployee } from '@/office/types'
 
 export function StatusCard({
@@ -41,7 +42,7 @@ export function StatusCard({
         className="scene-card group text-left"
         data-compact={!expanded}
         style={{
-          width: expanded ? 226 : 118,
+          width: expanded ? 226 : 106,
           borderRadius: 14,
           border: `1px solid ${selected ? 'rgba(125, 211, 252, 0.65)' : 'rgba(151, 173, 197, 0.18)'}`,
           background:
@@ -127,7 +128,7 @@ export function StatusCard({
               </span>
               <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8.5px] text-slate-300">
                 <SeatIcon size={8} />
-                {employee.seatType === 'desk' ? 'Meja' : employee.seatType === 'bench' ? 'Bangku' : 'Sofa'}
+                {SEAT_TYPE_META[employee.seatType].short}
               </span>
               {employee.queueCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[8.5px] text-slate-400">
