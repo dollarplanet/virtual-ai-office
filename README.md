@@ -18,6 +18,8 @@ Ruang kerja 3D untuk mengelola karyawan AI dan task. Karyawan dipisahkan dari ta
 - Setelah ACC, karyawan langsung mengambil task berikutnya tanpa meninggalkan bangku. Jika antrian habis, karyawan keluar dan bangku dibebaskan.
 - Task `error` langsung lanjut ke task berikutnya tanpa menunggu ACC; hasil gagal tetap tersimpan di riwayat.
 - Visual dibuat random saat hiring, disimpan, dan tidak berubah. Bisa diacak sebelum konfirmasi hire.
+- Visual karyawan berupa **karakter kartun natural**: kepala bulat besar, tubuh ramping membulat, tangan dan kaki halus.
+- Saat rekrut bisa memilih **gender (visual saja)**: laki-laki berambut pendek dengan kulit lebih gelap, perempuan berambut panjang dengan kulit lebih cerah. Reroll tetap mengikuti gender yang dipilih.
 - Karyawan bisa dipecat; task antriannya kembali ke backlog.
 
 ```text
@@ -40,11 +42,14 @@ Antrian kosong → keluar, bangku bebas
 
 - 9 bangku: 2 meja, 2 bangku panjang, 2 sofa, dan 3 bean bag yang menyebar di tengah ruangan; ditata compact dalam ruangan isometric dua dinding tanpa pintu masuk.
 - Bean bag: karyawan duduk di permukaan bean bag (tidak tenggelam) dan memangku laptop saat bekerja.
+- Di sofa dan bean bag, kepala karyawan menunduk seperti sedang melihat layar laptop.
+- Sofa tidak menampilkan laptop saat kosong; laptop muncul dan dipangku hanya ketika ada karyawan yang duduk.
 - Kamera isometric: hanya zoom dan pan (tanpa rotasi), dengan tombol reset kamera.
 - Suasana kantor malam: lampu meja hangat, cahaya bulan dingin, dan pepohonan gelap di luar kantor.
 - Task board: backlog, berjalan/antrian, riwayat.
 - Assign task ke karyawan dari task board atau drawer karyawan.
 - Employee drawer: skill, model, task saat ini, antrian, riwayat, edit skill, pindah bangku, pecati.
+- Hire: pilih gender visual (laki-laki/perempuan), acak visual, lalu rekrut.
 - Task drawer: instruksi, progress, output, ACC, revisi, assign, retry, cancel.
 - Generate live:
   - Gambar/video: Gemini.

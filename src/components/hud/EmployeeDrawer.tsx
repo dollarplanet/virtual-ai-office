@@ -247,7 +247,6 @@ function SkillEditor({
         value={name}
         onChange={(event) => setName(event.target.value)}
         className="input-field mb-2 text-[11px]"
-        maxLength={60}
         placeholder="Nama skill"
       />
       <textarea
@@ -255,7 +254,6 @@ function SkillEditor({
         onChange={(event) => setInstructions(event.target.value)}
         rows={3}
         className="input-field resize-none text-[10.5px] leading-relaxed"
-        maxLength={2000}
         placeholder="Instruksi skill"
       />
       {message && <p className="mt-1 text-[9px] text-emerald-300">{message}</p>}

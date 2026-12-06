@@ -12,6 +12,9 @@ export const ROOM = {
   target: [0, 0.7, 0] as [number, number, number],
 }
 
+/** Jarak duduk ke depan dari pusat bean bag agar tidak terlihat tenggelam. */
+export const BEANBAG_SIT_OFFSET = 0.26
+
 export const SEATS: Seat[] = [
   {
     id: 'seat-01',
@@ -81,7 +84,7 @@ export const SEATS: Seat[] = [
     type: 'sofa',
     position: [0.8, 0, 3.77],
     rotation: 0,
-    seatHeight: 0.43,
+    seatHeight: 0.53,
     groupId: 'sofa-1',
     label: 'Sofa 01',
   },
@@ -90,7 +93,7 @@ export const SEATS: Seat[] = [
     type: 'sofa',
     position: [2.0, 0, 3.77],
     rotation: 0,
-    seatHeight: 0.43,
+    seatHeight: 0.53,
     groupId: 'sofa-1',
     label: 'Sofa 02',
   },

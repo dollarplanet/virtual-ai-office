@@ -2,6 +2,8 @@ export type TaskType = 'image' | 'video' | 'text' | 'coding'
 
 export type SkillType = TaskType
 
+export type Gender = 'male' | 'female'
+
 export type SeatType = 'desk' | 'bench' | 'sofa' | 'beanbag'
 
 export type ProviderId = 'gemini' | 'deepseek' | 'pending'
@@ -85,9 +87,10 @@ export interface BeanBagSpec {
 
 export interface AppearanceProfile {
   seed: number
+  gender: Gender
   skin: string
   hair: string
-  hairStyle: 'short' | 'bob' | 'bun' | 'curl'
+  hairStyle: 'short' | 'long' | 'bob' | 'bun' | 'curl'
   shirt: string
   accent: string
 }
@@ -190,6 +193,7 @@ export interface HireInput {
   modelId: string
   skillName: string
   skillInstructions: string
+  gender: Gender
   appearanceSeed?: number
 }
 

@@ -7,10 +7,12 @@ import {
   Info,
   KeyRound,
   Loader2,
+  Mars,
   Settings2,
   Shuffle,
   Sparkles,
   UserPlus,
+  Venus,
   X,
 } from 'lucide-react'
 import { appearanceFromSeed, randomAppearanceSeed } from '@/office/appearance'
@@ -20,7 +22,7 @@ import {
   type ModelOption,
 } from '@/office/models'
 import { TASK_META, TASK_ORDER } from '@/office/task-meta'
-import type { HireInput, HireResult, SkillType } from '@/office/types'
+import type { Gender, HireInput, HireResult, SkillType } from '@/office/types'
 
 const DEFAULT_SKILL_NAME: Record<SkillType, string> = {
   image: 'Desainer Visual',
@@ -66,6 +68,7 @@ export function HirePanel({
   const [skillInstructions, setSkillInstructions] = useState(
     DEFAULT_SKILL_INSTRUCTIONS.image,
   )
+  const [gender, setGender] = useState<Gender>('male')
   const [appearanceSeed, setAppearanceSeed] = useState(randomAppearanceSeed())
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -77,12 +80,16 @@ export function HirePanel({
     setModelId(getDefaultModelId('image'))
     setSkillName(DEFAULT_SKILL_NAME.image)
     setSkillInstructions(DEFAULT_SKILL_INSTRUCTIONS.image)
+    setGender('male')
     setAppearanceSeed(randomAppearanceSeed())
     setError(null)
     setSubmitting(false)
   }, [open])
 
-  const appearance = useMemo(() => appearanceFromSeed(appearanceSeed), [appearanceSeed])
+  const appearance = useMemo(
+    () => appearanceFromSeed(appearanceSeed, gender),
+    [appearanceSeed, gender],
+  )
 
   const models = useMemo(() => {
     const staticForTask = getModelsForTask(skillType)
@@ -135,6 +142,7 @@ export function HirePanel({
       modelId: selectedModel.id,
       skillName,
       skillInstructions,
+      gender,
       appearanceSeed,
     })
     if (!result.ok) {
@@ -185,34 +193,72 @@ export function HirePanel({
         </div>
 
         <div className="space-y-4 px-5 py-4">
-          <div className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
-            <div
-              className="relative flex size-14 shrink-0 items-center justify-center rounded-2xl border border-white/10 text-[20px] font-bold text-white"
-              style={{ backgroundColor: appearance.shirt }}
-            >
-              <span
-                className="absolute -top-1.5 size-6 rounded-full border border-black/20"
-                style={{ backgroundColor: appearance.skin }}
-              />
-              <span
-                className="absolute -top-2 size-4 rounded-full"
-                style={{ backgroundColor: appearance.hair }}
-              />
-              <span className="mt-4">{name.trim().slice(0, 1).toUpperCase() || '?'}</span>
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold text-white">Visual karyawan</p>
-              <p className="mt-0.5 text-[9.5px] text-slate-500">
-                Dibuat random saat rekrut dan tidak berubah setelahnya.
-              </p>
-              <button
-                type="button"
-                onClick={() => setAppearanceSeed(randomAppearanceSeed())}
-                className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[9px] font-semibold text-slate-300 hover:bg-white/10"
+          <div className="rounded-xl border border-white/[0.07] bg-white/[0.025] p-3">
+            <div className="flex items-start gap-3">
+              <div
+                className="relative flex size-14 shrink-0 items-end justify-center overflow-hidden rounded-2xl border border-white/10"
+                style={{ backgroundColor: appearance.shirt }}
               >
-                <Shuffle size={10} />
-                Acak visual
-              </button>
+                {appearance.gender === 'female' && (
+                  <span
+                    className="absolute left-1/2 top-1 h-10 w-6 -translate-x-1/2 rounded-b-full"
+                    style={{ backgroundColor: appearance.hair }}
+                  />
+                )}
+                <span
+                  className="absolute left-1/2 top-1.5 h-6 w-[22px] -translate-x-1/2 rounded-full"
+                  style={{ backgroundColor: appearance.skin }}
+                />
+                <span
+                  className="absolute left-1/2 top-0.5 h-4 w-6 -translate-x-1/2 rounded-t-full"
+                  style={{ backgroundColor: appearance.hair }}
+                />
+                <span className="absolute left-[22px] top-[14px] size-[2px] rounded-full bg-[#17120e]" />
+                <span className="absolute left-[31px] top-[14px] size-[2px] rounded-full bg-[#17120e]" />
+                <span className="absolute left-[24px] top-[20px] h-[4px] w-[9px] rounded-b-full border-b-2 border-[#231a13]" />
+                <span className="absolute bottom-1 right-1 z-10 rounded-full bg-black/45 px-1 text-[9px] font-bold text-white">
+                  {name.trim().slice(0, 1).toUpperCase() || '?'}
+                </span>
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold text-white">Visual karyawan</p>
+                <p className="mt-0.5 text-[9.5px] text-slate-500">
+                  Pilih gender untuk tampilan. Visual terkunci setelah rekrut.
+                </p>
+                <div className="mt-1.5 grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { value: 'male', label: 'Laki-laki', Icon: Mars },
+                      { value: 'female', label: 'Perempuan', Icon: Venus },
+                    ] as const
+                  ).map(({ value, label, Icon }) => {
+                    const active = gender === value
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setGender(value)}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[9px] font-semibold transition-colors ${
+                          active
+                            ? 'border-sky-300/30 bg-sky-300/10 text-sky-100'
+                            : 'border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200'
+                        }`}
+                      >
+                        <Icon size={10} />
+                        {label}
+                      </button>
+                    )
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAppearanceSeed(randomAppearanceSeed())}
+                  className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[9px] font-semibold text-slate-300 hover:bg-white/10"
+                >
+                  <Shuffle size={10} />
+                  Acak visual
+                </button>
+              </div>
             </div>
           </div>
 
@@ -348,7 +394,6 @@ export function HirePanel({
               value={skillName}
               onChange={(event) => setSkillName(event.target.value)}
               className="input-field text-[11.5px]"
-              maxLength={60}
             />
           </label>
 
@@ -361,7 +406,6 @@ export function HirePanel({
               onChange={(event) => setSkillInstructions(event.target.value)}
               rows={3}
               className="input-field resize-none text-[11px] leading-relaxed"
-              maxLength={2000}
             />
           </label>
 

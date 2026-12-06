@@ -3,7 +3,7 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { getScreenTexture } from '@/lib/textures'
-import { getSeat } from '@/office/seat-layout'
+import { BEANBAG_SIT_OFFSET, getSeat } from '@/office/seat-layout'
 import type { BeanBagSpec, BenchSpec, DeskSpec, SofaSpec, TaskType } from '@/office/types'
 
 function Screen({
@@ -275,7 +275,11 @@ export function BeanBagUnit({
       </mesh>
 
       {taskType && (
-        <group position={[0, 0.8, 0.46]} rotation={[0, Math.PI, 0]} scale={0.92}>
+        <group
+          position={[0, 0.8, 0.46 + BEANBAG_SIT_OFFSET]}
+          rotation={[0, Math.PI, 0]}
+          scale={0.92}
+        >
           <Laptop kind={taskType} position={[0, 0, 0]} />
         </group>
       )}
@@ -320,21 +324,21 @@ export function SofaUnit({
         </mesh>
       ))}
 
-      {spec.seatIds.map((seatId, index) => {
+      {spec.seatIds.map((seatId) => {
         const seat = getSeat(seatId)
         const dx = (seat?.position[0] ?? spec.position[0]) - spec.position[0]
         const dz = (seat?.position[2] ?? spec.position[2]) - spec.position[2]
         const localX = dx * Math.cos(spec.rotation) - dz * Math.sin(spec.rotation)
         const localZ = dx * Math.sin(spec.rotation) + dz * Math.cos(spec.rotation)
-        const kind = taskBySeat.get(seatId) ?? 'idle'
+        const kind = taskBySeat.get(seatId)
+        if (!kind) return null
         return (
-          <group key={seatId}>
-            <Laptop kind={kind} position={[localX, 0.55, localZ - 0.1]} rotation={[-0.08, 0, 0]} />
-            <mesh position={[localX + (index === 0 ? 0.3 : -0.3), 0.56, localZ - 0.3]} castShadow>
-              <cylinderGeometry args={[0.05, 0.04, 0.1, 12]} />
-              <meshStandardMaterial color="#e7edf2" roughness={0.6} />
-            </mesh>
-          </group>
+          <Laptop
+            key={seatId}
+            kind={kind}
+            position={[localX, 0.68, localZ - 0.28]}
+            rotation={[-0.08, 0, 0]}
+          />
         )
       })}
 

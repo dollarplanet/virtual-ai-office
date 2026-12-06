@@ -64,7 +64,7 @@ export async function POST(request: Request) {
     )
   }
 
-  const instructions = body.instructions?.trim().slice(0, 4000) || undefined
+  const instructions = body.instructions?.trim() || undefined
 
   try {
     const result = isGemini

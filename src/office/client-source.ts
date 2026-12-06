@@ -13,6 +13,7 @@ import { getNextFreeSeat, getSeat } from './seat-layout'
 import type {
   ChatMessage,
   Employee,
+  Gender,
   HireInput,
   HireResult,
   OfficeState,
@@ -214,6 +215,7 @@ export class OfficeClientSource implements OfficeSource {
       model.provider ?? (modelId.startsWith('deepseek-') ? 'deepseek' : 'gemini')
 
     const time = now()
+    const gender = input.gender === 'female' ? 'female' : 'male'
     const employee: Employee = {
       id: makeId('employee'),
       name,
@@ -223,7 +225,10 @@ export class OfficeClientSource implements OfficeSource {
       skillName: input.skillName.trim() || DEFAULT_ROLE[input.skillType],
       skillInstructions:
         input.skillInstructions.trim() || DEFAULT_SKILL_INSTRUCTIONS[input.skillType],
-      appearance: createAppearance(input.appearanceSeed ?? randomAppearanceSeed()),
+      appearance: createAppearance(
+        input.appearanceSeed ?? randomAppearanceSeed(),
+        gender,
+      ),
       createdAt: time,
       updatedAt: time,
     }
@@ -1080,15 +1085,20 @@ export class OfficeClientSource implements OfficeSource {
               typeof employee.id === 'string' &&
               SKILL_TYPES.includes(employee.skillType),
           )
-          .map((employee) => ({
-            ...employee,
-            appearance:
-              employee.appearance ?? createAppearance(randomAppearanceSeed()),
-            skillInstructions:
-              employee.skillInstructions ||
-              DEFAULT_SKILL_INSTRUCTIONS[employee.skillType],
-            skillName: employee.skillName || DEFAULT_ROLE[employee.skillType],
-          }))
+          .map((employee) => {
+            const stored = employee.appearance
+            const gender: Gender =
+              stored?.gender ?? (stored?.hairStyle === 'short' ? 'male' : 'female')
+            const seed = stored?.seed ?? randomAppearanceSeed()
+            return {
+              ...employee,
+              appearance: createAppearance(seed, gender),
+              skillInstructions:
+                employee.skillInstructions ||
+                DEFAULT_SKILL_INSTRUCTIONS[employee.skillType],
+              skillName: employee.skillName || DEFAULT_ROLE[employee.skillType],
+            }
+          })
       : []
 
     const employeeIds = new Set(employees.map((employee) => employee.id))

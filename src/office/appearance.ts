@@ -1,10 +1,11 @@
-import type { AppearanceProfile } from './types'
+import type { AppearanceProfile, Gender } from './types'
 
-const SKIN_TONES = ['#f2c9a0', '#e0b48a', '#d9a066', '#c68642', '#b97a4e', '#8d5524', '#6f4326']
-const HAIR_COLORS = ['#1f2937', '#111827', '#3b2a20', '#4b2e1e', '#6b4f3a', '#7c2d12', '#0f172a']
-const SHIRTS = ['#334155', '#3f3f5f', '#4a2c52', '#4b3a22', '#1e3a32', '#2d5f73', '#5a3a3a', '#3b4b6b']
-const ACCENTS = ['#7dd3fc', '#a78bfa', '#34d399', '#fbbf24', '#f472b6', '#22d3ee', '#fb923c']
-const HAIR_STYLES: AppearanceProfile['hairStyle'][] = ['short', 'bob', 'bun', 'curl']
+const MALE_SKIN_TONES = ['#c68642', '#b97a4e', '#a86d45', '#8d5524', '#d29a63', '#9c6239']
+const FEMALE_SKIN_TONES = ['#f2c9a0', '#f5d7b5', '#e8c39e', '#fbe0c4', '#e6bd95']
+const MALE_HAIR_COLORS = ['#1f2937', '#111827', '#3b2a20', '#4b2e1e', '#6b4f3a', '#3a2a1c']
+const FEMALE_HAIR_COLORS = ['#141416', '#1f1d1a', '#2a211b', '#3b2a20', '#4b2e1e', '#5a3a28']
+const SHIRTS = ['#3d6ea5', '#a23b35', '#4f7d3a', '#e8e6df', '#6b4a8a', '#2f6f6a', '#c46a2b', '#6d7480']
+const ACCENTS = ['#2f4f6b', '#3f5d3a', '#6b3b3b', '#4b3b6b', '#2f5d5d', '#7a5a2a', '#5d3f5d']
 
 function mulberry32(seed: number) {
   let value = seed >>> 0
@@ -30,18 +31,26 @@ export function randomAppearanceSeed(): number {
   return Math.floor(Math.random() * 0xffffffff) >>> 0
 }
 
-export function createAppearance(seed = randomAppearanceSeed()): AppearanceProfile {
+export function createAppearance(
+  seed = randomAppearanceSeed(),
+  gender: Gender = 'male',
+): AppearanceProfile {
   const random = mulberry32(seed)
+  const isFemale = gender === 'female'
   return {
     seed,
-    skin: pick(random, SKIN_TONES),
-    hair: pick(random, HAIR_COLORS),
-    hairStyle: pick(random, HAIR_STYLES),
+    gender,
+    skin: pick(random, isFemale ? FEMALE_SKIN_TONES : MALE_SKIN_TONES),
+    hair: pick(random, isFemale ? FEMALE_HAIR_COLORS : MALE_HAIR_COLORS),
+    hairStyle: isFemale ? 'long' : 'short',
     shirt: pick(random, SHIRTS),
     accent: pick(random, ACCENTS),
   }
 }
 
-export function appearanceFromSeed(seed: number): AppearanceProfile {
-  return createAppearance(seed)
+export function appearanceFromSeed(
+  seed: number,
+  gender: Gender = 'male',
+): AppearanceProfile {
+  return createAppearance(seed, gender)
 }

@@ -4,37 +4,25 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Html, useCursor } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { STATUS_META, TASK_META } from '@/office/task-meta'
-import { ROOM } from '@/office/seat-layout'
-import type { Seat, VirtualEmployee } from '@/office/types'
+import { STATUS_META } from '@/office/task-meta'
+import { BEANBAG_SIT_OFFSET, ROOM } from '@/office/seat-layout'
+import type { AppearanceProfile, Seat, VirtualEmployee } from '@/office/types'
 import { StatusCard } from './StatusCard'
 
-const SKIN = ['#f2c9a0', '#d9a066', '#b97a4e', '#8d5524', '#f5d7b5', '#c68642']
-const HAIR = ['#1f2937', '#3b2a20', '#111827', '#4b2e1e', '#6b4f3a', '#2d1b12']
-const BODY: Record<string, string> = {
-  image: '#663d7a',
-  video: '#7a5524',
-  text: '#2d5f73',
-  coding: '#236b54',
-}
-
-function hashName(name: string) {
-  let value = 0
-  for (let index = 0; index < name.length; index += 1) {
-    value = (value * 31 + name.charCodeAt(index)) >>> 0
-  }
-  return value
-}
+const PANTS = '#46505d'
+const SHOES = '#222a33'
 
 function Arm({
   side,
-  color,
+  skin,
+  sleeve,
   active,
   sit,
   workingReach = -0.55,
 }: {
   side: 'left' | 'right'
-  color: string
+  skin: string
+  sleeve: string
   active: boolean
   sit: RefObject<number>
   workingReach?: number
@@ -43,25 +31,133 @@ function Arm({
   useFrame((state) => {
     if (!arm.current) return
     const reach = active ? workingReach : -0.1
-    const sway = active ? Math.sin(state.clock.elapsedTime * 4 + (side === 'left' ? 0 : 1.4)) * 0.05 : 0
-    arm.current.rotation.x = THREE.MathUtils.lerp(reach, -0.08, 1 - (sit.current ?? 0)) + sway
-    arm.current.rotation.z = side === 'left' ? 0.12 : -0.12
+    const sway = active
+      ? Math.sin(state.clock.elapsedTime * 4 + (side === 'left' ? 0 : 1.4)) * 0.05
+      : 0
+    arm.current.rotation.x =
+      THREE.MathUtils.lerp(reach, -0.08, 1 - (sit.current ?? 0)) + sway
+    arm.current.rotation.z = side === 'left' ? 0.16 : -0.16
   })
 
   return (
     <group
       ref={arm}
-      position={[side === 'left' ? -0.31 : 0.31, 0.62, 0]}
-      rotation={[0, 0, side === 'left' ? 0.12 : -0.12]}
+      position={[side === 'left' ? -0.25 : 0.25, 0.46, 0]}
+      rotation={[0, 0, side === 'left' ? 0.16 : -0.16]}
     >
-      <mesh position={[0, -0.23, 0]} castShadow>
-        <capsuleGeometry args={[0.055, 0.3, 6, 10]} />
-        <meshStandardMaterial color={color} roughness={0.82} />
+      <mesh position={[0, -0.16, 0]} castShadow>
+        <capsuleGeometry args={[0.06, 0.24, 6, 10]} />
+        <meshStandardMaterial color={sleeve} roughness={0.46} metalness={0.03} />
       </mesh>
-      <mesh position={[0, -0.45, 0]} castShadow>
-        <sphereGeometry args={[0.06, 12, 10]} />
-        <meshStandardMaterial color={SKIN[1]} roughness={0.75} />
+      <mesh position={[0, -0.33, 0]} castShadow>
+        <sphereGeometry args={[0.065, 14, 12]} />
+        <meshStandardMaterial color={skin} roughness={0.56} />
       </mesh>
+    </group>
+  )
+}
+
+function RoundHead({
+  appearance,
+  seatType,
+  sit,
+}: {
+  appearance: AppearanceProfile
+  seatType: Seat['type']
+  sit: RefObject<number>
+}) {
+  const isFemale = appearance.gender === 'female'
+  const tilt = useRef<THREE.Group>(null)
+
+  useFrame((_, delta) => {
+    if (!tilt.current) return
+    const target =
+      (seatType === 'sofa' || seatType === 'beanbag' ? 0.36 : 0) * (sit.current ?? 0)
+    tilt.current.rotation.x = THREE.MathUtils.lerp(
+      tilt.current.rotation.x,
+      target,
+      1 - Math.exp(-delta * 5),
+    )
+  })
+
+  return (
+    <group position={[0, 0.84, 0]}>
+      <mesh position={[0, -0.2, 0]} castShadow>
+        <cylinderGeometry args={[0.065, 0.075, 0.1, 16]} />
+        <meshStandardMaterial color={appearance.skin} roughness={0.56} />
+      </mesh>
+
+      <group ref={tilt}>
+        <mesh scale={[1, 1.03, 1]} castShadow>
+          <sphereGeometry args={[0.25, 28, 22]} />
+          <meshStandardMaterial color={appearance.skin} roughness={0.5} metalness={0.02} />
+        </mesh>
+
+        {[-0.245, 0.245].map((x) => (
+          <mesh key={x} position={[x, 0, 0.01]} scale={[0.55, 1, 0.75]} castShadow>
+            <sphereGeometry args={[0.045, 12, 10]} />
+            <meshStandardMaterial color={appearance.skin} roughness={0.52} />
+          </mesh>
+        ))}
+
+        {[-0.075, 0.075].map((x) => (
+          <group key={x}>
+            <mesh position={[x, 0.025, 0.242]}>
+              <sphereGeometry args={[0.019, 10, 8]} />
+              <meshBasicMaterial color="#1b1410" />
+            </mesh>
+            <mesh position={[x, 0.083, 0.24]} rotation={[0, 0, x < 0 ? 0.13 : -0.13]}>
+              <boxGeometry args={[0.05, 0.011, 0.008]} />
+              <meshBasicMaterial color="#2f2119" />
+            </mesh>
+          </group>
+        ))}
+        <mesh position={[0, -0.045, 0.243]} rotation={[0, 0, Math.PI]}>
+          <torusGeometry args={[0.075, 0.011, 6, 18, Math.PI]} />
+          <meshBasicMaterial color="#5a352d" />
+        </mesh>
+
+        <mesh
+          position={[0, 0.06, -0.02]}
+          rotation={[-0.22, 0, 0]}
+          scale={[1.04, 0.95, 1.04]}
+          castShadow
+        >
+          <sphereGeometry args={[0.26, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          <meshStandardMaterial color={appearance.hair} roughness={0.46} metalness={0.03} />
+        </mesh>
+
+        <mesh
+          position={[0.02, 0.17, 0.13]}
+          rotation={[0.1, 0, -0.26]}
+          scale={[1.25, 0.45, 0.52]}
+          castShadow
+        >
+          <sphereGeometry args={[0.17, 18, 14]} />
+          <meshStandardMaterial color={appearance.hair} roughness={0.46} metalness={0.03} />
+        </mesh>
+
+        {isFemale && (
+          <>
+            <mesh position={[0, -0.08, -0.16]} scale={[1, 1.25, 0.72]} castShadow>
+              <sphereGeometry args={[0.18, 20, 16]} />
+              <meshStandardMaterial color={appearance.hair} roughness={0.46} metalness={0.03} />
+            </mesh>
+            <mesh position={[0.05, -0.16, -0.24]} castShadow>
+              <sphereGeometry args={[0.05, 12, 10]} />
+              <meshStandardMaterial color={appearance.hair} roughness={0.5} />
+            </mesh>
+            <mesh position={[0.085, -0.31, -0.22]} rotation={[0.22, 0, 0.16]} castShadow>
+              <capsuleGeometry args={[0.065, 0.26, 8, 12]} />
+              <meshStandardMaterial color={appearance.hair} roughness={0.46} metalness={0.03} />
+            </mesh>
+            <mesh position={[0.105, -0.48, -0.19]} rotation={[0.16, 0, 0.2]} castShadow>
+              <capsuleGeometry args={[0.045, 0.16, 6, 10]} />
+              <meshStandardMaterial color={appearance.hair} roughness={0.46} metalness={0.03} />
+            </mesh>
+          </>
+        )}
+      </group>
     </group>
   )
 }
@@ -91,24 +187,30 @@ export function EmployeeAvatar({
   }, [])
 
   const status = STATUS_META[employee.status]
-  const task = TASK_META[employee.taskType]
   const isWorking = ['thinking', 'using_tool', 'generating'].includes(employee.status)
-  const hash = useMemo(() => hashName(employee.name), [employee.name])
-  const skin = employee.appearance?.skin ?? SKIN[hash % SKIN.length]
-  const hair = employee.appearance?.hair ?? HAIR[(hash >> 3) % HAIR.length]
-  const hairStyle = employee.appearance?.hairStyle ?? 'short'
-  const bodyColor = employee.appearance?.shirt ?? BODY[employee.taskType] ?? '#334155'
-  const phase = (hash % 100) / 10
-  const labelLift = Number(seat.id.split('-')[1] ?? 0) % 2 === 0 ? 0 : 0.32
+  const appearance = employee.appearance
+  const phase = useMemo(() => (employee.name.length * 13) % 10, [employee.name])
+  const labelLift = Number(seat.id.split('-')[1] ?? 0) % 2 === 0 ? 0 : 0.2
 
-  const seatVec = useMemo(() => new THREE.Vector3(...seat.position), [seat.position])
+  const seatVec = useMemo(() => {
+    const forward = seat.type === 'beanbag' ? BEANBAG_SIT_OFFSET : 0
+    return new THREE.Vector3(
+      seat.position[0] + Math.sin(seat.rotation) * forward,
+      0,
+      seat.position[2] + Math.cos(seat.rotation) * forward,
+    )
+  }, [seat.position, seat.rotation, seat.type])
   const doorVec = useMemo(() => new THREE.Vector3(...ROOM.door), [])
   const position = useRef(
     new THREE.Vector3(
-      ...(employee.status === 'entering' ? ROOM.door : seat.position),
+      ...(employee.status === 'entering'
+        ? ROOM.door
+        : ([seatVec.x, 0, seatVec.z] as [number, number, number])),
     ),
   )
-  const sit = useRef(employee.status === 'entering' || employee.status === 'left' ? 0 : 1)
+  const sit = useRef(
+    employee.status === 'entering' || employee.status === 'left' ? 0 : 1,
+  )
   const rotation = useRef(employee.status === 'left' ? 0 : seat.rotation)
 
   useFrame((state, delta) => {
@@ -122,7 +224,11 @@ export function EmployeeAvatar({
       root.current.position.x = position.current.x
       root.current.position.z = position.current.z
       const targetRotation = employee.status === 'left' ? 0 : seat.rotation
-      rotation.current = THREE.MathUtils.lerp(rotation.current, targetRotation, 1 - Math.exp(-delta * 7))
+      rotation.current = THREE.MathUtils.lerp(
+        rotation.current,
+        targetRotation,
+        1 - Math.exp(-delta * 7),
+      )
       root.current.rotation.y = rotation.current
     }
 
@@ -131,21 +237,23 @@ export function EmployeeAvatar({
     sit.current = THREE.MathUtils.lerp(sit.current, sitTarget, 1 - Math.exp(-delta * 5.5))
 
     const working =
-      !moving &&
-      ['thinking', 'using_tool', 'generating'].includes(employee.status)
+      !moving && ['thinking', 'using_tool', 'generating'].includes(employee.status)
     const bob = working ? Math.sin(state.clock.elapsedTime * 3.2 + phase) * 0.012 : 0
-    const hipHeight = THREE.MathUtils.lerp(0.9, seat.seatHeight + 0.05, sit.current) + bob
+    const hipHeight = THREE.MathUtils.lerp(0.78, seat.seatHeight + 0.05, sit.current) + bob
 
     if (hips.current) hips.current.position.y = hipHeight
 
     const walk = moving ? Math.sin(state.clock.elapsedTime * 8 + phase) * 0.4 : 0
-    if (legLeft.current) legLeft.current.rotation.x = sit.current * -Math.PI / 2 + walk
-    if (legRight.current) legRight.current.rotation.x = sit.current * -Math.PI / 2 - walk
+    if (legLeft.current) legLeft.current.rotation.x = (sit.current * -Math.PI) / 2 + walk
+    if (legRight.current) legRight.current.rotation.x = (sit.current * -Math.PI) / 2 - walk
 
     if (ring.current) {
       const material = ring.current.material as THREE.MeshBasicMaterial
-      material.opacity = (selected ? 0.85 : 0.42) + Math.sin(state.clock.elapsedTime * 2.4 + phase) * 0.1
-      ring.current.scale.setScalar(1 + Math.sin(state.clock.elapsedTime * 2.4 + phase) * 0.035)
+      material.opacity =
+        (selected ? 0.85 : 0.42) + Math.sin(state.clock.elapsedTime * 2.4 + phase) * 0.1
+      ring.current.scale.setScalar(
+        1 + Math.sin(state.clock.elapsedTime * 2.4 + phase) * 0.035,
+      )
     }
   })
 
@@ -153,7 +261,7 @@ export function EmployeeAvatar({
     <>
       <mesh
         ref={ring}
-        position={[seat.position[0], 0.016, seat.position[2]]}
+        position={[seatVec.x, 0.016, seatVec.z]}
         rotation={[-Math.PI / 2, 0, 0]}
       >
         <ringGeometry args={[0.3, 0.38, 40]} />
@@ -169,9 +277,9 @@ export function EmployeeAvatar({
       <group
         ref={root}
         position={[
-          employee.status === 'entering' ? ROOM.door[0] : seat.position[0],
+          employee.status === 'entering' ? ROOM.door[0] : seatVec.x,
           0,
-          employee.status === 'entering' ? ROOM.door[2] : seat.position[2],
+          employee.status === 'entering' ? ROOM.door[2] : seatVec.z,
         ]}
         rotation={[0, employee.status === 'left' ? 0 : seat.rotation, 0]}
         onClick={(event) => {
@@ -185,152 +293,63 @@ export function EmployeeAvatar({
         onPointerOut={() => setHovered(false)}
       >
         <group ref={hips} position={[0, 0.9, 0]}>
-          <group
-            ref={legLeft}
-            position={[-0.11, 0, 0]}
-          >
-            <mesh position={[0, -0.38, 0]} castShadow>
-              <capsuleGeometry args={[0.075, 0.56, 6, 10]} />
-              <meshStandardMaterial color="#1f2937" roughness={0.9} />
+          <mesh position={[0, 0, 0]} scale={[1, 0.7, 1]} castShadow>
+            <sphereGeometry args={[0.2, 18, 14]} />
+            <meshStandardMaterial color={PANTS} roughness={0.6} />
+          </mesh>
+
+          <group ref={legLeft} position={[-0.105, 0, 0]}>
+            <mesh position={[0, -0.34, 0]} castShadow>
+              <capsuleGeometry args={[0.07, 0.54, 8, 12]} />
+              <meshStandardMaterial color={PANTS} roughness={0.56} />
             </mesh>
-            <mesh position={[0, -0.72, 0.06]} castShadow>
-              <boxGeometry args={[0.13, 0.09, 0.24]} />
-              <meshStandardMaterial color="#111827" roughness={0.85} />
+            <mesh position={[0, -0.66, 0.045]} scale={[1.2, 0.65, 1.8]} castShadow>
+              <sphereGeometry args={[0.075, 14, 10]} />
+              <meshStandardMaterial color={SHOES} roughness={0.5} />
             </mesh>
           </group>
-          <group
-            ref={legRight}
-            position={[0.11, 0, 0]}
-          >
-            <mesh position={[0, -0.38, 0]} castShadow>
-              <capsuleGeometry args={[0.075, 0.56, 6, 10]} />
-              <meshStandardMaterial color="#1f2937" roughness={0.9} />
+          <group ref={legRight} position={[0.105, 0, 0]}>
+            <mesh position={[0, -0.34, 0]} castShadow>
+              <capsuleGeometry args={[0.07, 0.54, 8, 12]} />
+              <meshStandardMaterial color={PANTS} roughness={0.56} />
             </mesh>
-            <mesh position={[0, -0.72, 0.06]} castShadow>
-              <boxGeometry args={[0.13, 0.09, 0.24]} />
-              <meshStandardMaterial color="#111827" roughness={0.85} />
+            <mesh position={[0, -0.66, 0.045]} scale={[1.2, 0.65, 1.8]} castShadow>
+              <sphereGeometry args={[0.075, 14, 10]} />
+              <meshStandardMaterial color={SHOES} roughness={0.5} />
             </mesh>
           </group>
 
-          <mesh position={[0, 0.32, 0]} castShadow>
-            <capsuleGeometry args={[0.245, 0.44, 8, 16]} />
-            <meshStandardMaterial color={bodyColor} roughness={0.82} />
-          </mesh>
-          <mesh position={[0, 0.57, 0]} castShadow>
-            <boxGeometry args={[0.54, 0.14, 0.3]} />
-            <meshStandardMaterial color={bodyColor} roughness={0.82} />
-          </mesh>
-          <mesh position={[0, 0.68, 0]} castShadow>
-            <cylinderGeometry args={[0.07, 0.075, 0.13, 10]} />
-            <meshStandardMaterial color={skin} roughness={0.72} />
-          </mesh>
-          <mesh position={[0, 0.43, 0.19]} castShadow>
-            <boxGeometry args={[0.26, 0.3, 0.05]} />
-            <meshStandardMaterial color={task.color} roughness={0.5} metalness={0.1} />
-          </mesh>
-          <mesh position={[0, 0.47, 0.225]}>
-            <boxGeometry args={[0.09, 0.11, 0.01]} />
-            <meshStandardMaterial color="#0b1119" roughness={0.5} />
+          <mesh position={[0, 0.29, 0]} scale={[1.16, 1, 0.68]} castShadow>
+            <capsuleGeometry args={[0.21, 0.2, 10, 18]} />
+            <meshStandardMaterial
+              color={appearance.shirt}
+              roughness={0.44}
+              metalness={0.03}
+            />
           </mesh>
 
-          <Arm side="left" color={bodyColor} active={isWorking} sit={sit} workingReach={seat.type === 'beanbag' ? -0.95 : -0.55} />
-          <Arm side="right" color={bodyColor} active={isWorking} sit={sit} workingReach={seat.type === 'beanbag' ? -0.95 : -0.55} />
+          <Arm
+            side="left"
+            skin={appearance.skin}
+            sleeve={appearance.shirt}
+            active={isWorking}
+            sit={sit}
+            workingReach={seat.type === 'beanbag' ? -0.95 : -0.55}
+          />
+          <Arm
+            side="right"
+            skin={appearance.skin}
+            sleeve={appearance.shirt}
+            active={isWorking}
+            sit={sit}
+            workingReach={seat.type === 'beanbag' ? -0.95 : -0.55}
+          />
 
-          <group position={[0, 0.9, 0]}>
-            <mesh castShadow>
-              <sphereGeometry args={[0.2, 24, 18]} />
-              <meshStandardMaterial color={skin} roughness={0.72} />
-            </mesh>
-            <mesh
-              position={
-                hairStyle === 'bob'
-                  ? [0, 0.04, -0.02]
-                  : [0, 0.1, -0.02]
-              }
-              scale={
-                hairStyle === 'bob'
-                  ? [1.06, 0.95, 1.06]
-                  : [1, 0.7, 1]
-              }
-              castShadow
-            >
-              <sphereGeometry args={[0.205, 20, 14]} />
-              <meshStandardMaterial color={hair} roughness={0.92} />
-            </mesh>
-            {hairStyle === 'bun' && (
-              <mesh position={[0, 0.23, -0.14]} castShadow>
-                <sphereGeometry args={[0.09, 12, 10]} />
-                <meshStandardMaterial color={hair} roughness={0.92} />
-              </mesh>
-            )}
-            {hairStyle === 'curl' && (
-              <>
-                {[-0.12, 0, 0.12].map((x) => (
-                  <mesh key={x} position={[x, 0.2, 0.03]} castShadow>
-                    <sphereGeometry args={[0.065, 10, 8]} />
-                    <meshStandardMaterial color={hair} roughness={0.92} />
-                  </mesh>
-                ))}
-              </>
-            )}
-            <mesh position={[-0.068, 0.015, 0.185]}>
-              <sphereGeometry args={[0.018, 10, 8]} />
-              <meshBasicMaterial color="#0b1119" />
-            </mesh>
-            <mesh position={[0.068, 0.015, 0.185]}>
-              <sphereGeometry args={[0.018, 10, 8]} />
-              <meshBasicMaterial color="#0b1119" />
-            </mesh>
-            <mesh position={[0, -0.06, 0.195]} rotation={[0.2, 0, 0]}>
-              <boxGeometry args={[0.045, 0.012, 0.012]} />
-              <meshStandardMaterial color="#7c3f37" roughness={0.8} />
-            </mesh>
-
-            {employee.taskType !== 'image' && (
-              <group position={[0, 0.03, 0]}>
-                <mesh rotation={[0, 0, 0]}>
-                  <torusGeometry args={[0.205, 0.014, 8, 24, Math.PI]} />
-                  <meshStandardMaterial color="#111827" roughness={0.5} metalness={0.35} />
-                </mesh>
-                {[-0.2, 0.2].map((x) => (
-                  <mesh key={x} position={[x, -0.01, 0]} rotation={[0, 0, Math.PI / 2]}>
-                    <cylinderGeometry args={[0.055, 0.055, 0.045, 12]} />
-                    <meshStandardMaterial color="#111827" roughness={0.5} metalness={0.35} />
-                  </mesh>
-                ))}
-              </group>
-            )}
-
-            {employee.taskType === 'image' && (
-              <group position={[0, -0.42, 0.33]} rotation={[-0.55, 0, 0]}>
-                <mesh castShadow>
-                  <boxGeometry args={[0.3, 0.2, 0.025]} />
-                  <meshStandardMaterial color="#121a22" roughness={0.4} metalness={0.3} />
-                </mesh>
-                <mesh position={[0, 0, 0.016]}>
-                  <planeGeometry args={[0.26, 0.16]} />
-                  <meshBasicMaterial color="#e879f9" toneMapped={false} transparent opacity={0.82} />
-                </mesh>
-              </group>
-            )}
-
-            {employee.taskType === 'video' && (
-              <group position={[0.16, -0.38, 0.25]} rotation={[-0.3, 0, 0.12]}>
-                <mesh castShadow>
-                  <boxGeometry args={[0.14, 0.1, 0.06]} />
-                  <meshStandardMaterial color="#fbbf24" roughness={0.55} metalness={0.15} />
-                </mesh>
-                <mesh position={[0, 0, 0.035]}>
-                  <cylinderGeometry args={[0.025, 0.025, 0.02, 12]} />
-                  <meshStandardMaterial color="#1a232c" roughness={0.4} metalness={0.4} />
-                </mesh>
-              </group>
-            )}
-          </group>
+          <RoundHead appearance={appearance} seatType={seat.type} sit={sit} />
 
           {mounted && (
             <Html
-              position={[0, 1.4 + labelLift, 0]}
+              position={[0, 1.38 + labelLift, 0]}
               center
               distanceFactor={10}
               zIndexRange={[30, 0]}
