@@ -1,4 +1,8 @@
 import { NextResponse } from 'next/server'
+import {
+  buildAttachmentContext,
+  normalizeIncomingAttachments,
+} from '@/lib/attachment-storage'
 import { GeminiGenerationError, generateGeminiAsset } from '@/lib/gemini'
 import { isGeminiModelForTask } from '@/office/models'
 import type { TaskType } from '@/office/types'
@@ -12,6 +16,7 @@ type Body = {
   modelId?: string
   prompt?: string
   sessionId?: string
+  attachments?: unknown
 }
 
 export async function POST(request: Request) {
@@ -67,11 +72,15 @@ export async function POST(request: Request) {
   }
 
   try {
+    const attachments = normalizeIncomingAttachments(body.attachments)
+    const attachmentContext = await buildAttachmentContext(attachments)
+
     const asset = await generateGeminiAsset({
       taskType,
       modelId,
-      prompt,
+      prompt: `${prompt}${attachmentContext.promptSuffix}`,
       sessionId: body.sessionId,
+      images: attachmentContext.images,
     })
     return NextResponse.json(
       { ok: true, ...asset },

@@ -6,14 +6,27 @@ import {
   Check,
   ChevronDown,
   ListChecks,
+  Paperclip,
   PenLine,
   RefreshCw,
   UserPlus,
   X,
 } from 'lucide-react'
+import {
+  MAX_TASK_ATTACHMENTS,
+  deleteTaskAttachment,
+  formatAttachmentSize,
+} from '@/office/attachments'
 import { getModelOption } from '@/office/models'
 import { TASK_META, TASK_STATUS_META } from '@/office/task-meta'
-import type { Employee, Task, TaskActionResult } from '@/office/types'
+import type {
+  Employee,
+  Task,
+  TaskActionResult,
+  TaskAttachment,
+} from '@/office/types'
+import { AttachmentPicker } from './AttachmentPicker'
+import { AttachmentThumbnail } from './AttachmentThumbnail'
 import { TaskMessages } from './TaskMessages'
 
 export function TaskDrawer({
@@ -36,7 +49,11 @@ export function TaskDrawer({
   onCancel: (taskId: string) => void
   onRetry: (taskId: string) => void
   onApprove: (taskId: string) => TaskActionResult
-  onRequestRevision: (taskId: string, note: string) => TaskActionResult
+  onRequestRevision: (
+    taskId: string,
+    note: string,
+    attachments?: TaskAttachment[],
+  ) => TaskActionResult
   onSelectEmployee: (employeeId: string) => void
 }) {
   if (!task) {
@@ -139,6 +156,41 @@ export function TaskDrawer({
           </p>
         </div>
 
+        {task.attachments && task.attachments.length > 0 && (
+          <div className="border-b border-white/10 px-4 py-3">
+            <p className="hud-kicker mb-1.5 flex items-center gap-1.5">
+              <Paperclip size={10} />
+              Lampiran ({task.attachments.length})
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              {task.attachments.map((attachment) => (
+                <a
+                  key={attachment.id}
+                  href={attachment.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  download={attachment.kind === 'image' ? undefined : attachment.name}
+                  className="group min-w-0 rounded-lg border border-white/[0.08] bg-black/20 p-1 transition-colors hover:border-white/15 hover:bg-white/[0.05]"
+                >
+                  <AttachmentThumbnail
+                    attachment={attachment}
+                    className="aspect-[4/3] w-full"
+                  />
+                  <div className="min-w-0 px-0.5 pt-1">
+                    <p className="truncate text-[9.5px] font-semibold text-slate-200">
+                      {attachment.name}
+                    </p>
+                    <p className="text-[8px] text-slate-500">
+                      {attachment.kind === 'image' ? 'Gambar' : 'Dokumen'} ·{' '}
+                      {formatAttachmentSize(attachment.size)}
+                    </p>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
         {task.status === 'running' && (
           <div className="border-b border-white/10 px-4 py-3">
             <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
@@ -161,6 +213,7 @@ export function TaskDrawer({
           <ReviewPanel
             key={task.id}
             taskId={task.id}
+            existingAttachmentCount={task.attachments?.length ?? 0}
             onApprove={onApprove}
             onRequestRevision={onRequestRevision}
           />
@@ -327,23 +380,51 @@ function AssignTaskControl({
 
 function ReviewPanel({
   taskId,
+  existingAttachmentCount,
   onApprove,
   onRequestRevision,
 }: {
   taskId: string
+  existingAttachmentCount: number
   onApprove: (taskId: string) => TaskActionResult
-  onRequestRevision: (taskId: string, note: string) => TaskActionResult
+  onRequestRevision: (
+    taskId: string,
+    note: string,
+    attachments?: TaskAttachment[],
+  ) => TaskActionResult
 }) {
   const [revising, setRevising] = useState(false)
   const [note, setNote] = useState('')
+  const [attachments, setAttachments] = useState<TaskAttachment[]>([])
+  const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const remainingAttachmentSlots = Math.max(
+    0,
+    MAX_TASK_ATTACHMENTS - existingAttachmentCount,
+  )
 
   function submitRevision() {
-    const result = onRequestRevision(taskId, note)
+    if (uploading) {
+      setError('Tunggu lampiran selesai diunggah.')
+      return
+    }
+    const result = onRequestRevision(taskId, note, attachments)
     if (!result.ok) {
       setError(result.reason ?? 'Gagal meminta revisi.')
       return
     }
+    setNote('')
+    setAttachments([])
+    setRevising(false)
+    setError(null)
+  }
+
+  function cancelRevision() {
+    if (uploading) return
+    for (const attachment of attachments) {
+      void deleteTaskAttachment(attachment)
+    }
+    setAttachments([])
     setNote('')
     setRevising(false)
     setError(null)
@@ -388,19 +469,31 @@ function ReviewPanel({
             placeholder="Tulis bagian yang perlu diperbaiki..."
             className="input-field resize-none text-[10.5px] leading-relaxed"
           />
+          <div className="mt-2">
+            <AttachmentPicker
+              attachments={attachments}
+              onChange={setAttachments}
+              onUploadingChange={setUploading}
+              maxFiles={remainingAttachmentSlots}
+              label="Lampirkan referensi"
+            />
+          </div>
           {error && <p className="mt-1 text-[8.5px] text-rose-300">{error}</p>}
           <div className="mt-2 flex gap-2">
-            <button type="button" onClick={submitRevision} className="btn-primary py-2 text-[10px]">
+            <button
+              type="button"
+              onClick={submitRevision}
+              disabled={uploading}
+              className="btn-primary py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-50"
+            >
               <RefreshCw size={12} />
               Kirim revisi
             </button>
             <button
               type="button"
-              onClick={() => {
-                setRevising(false)
-                setError(null)
-              }}
-              className="btn-ghost py-2 text-[10px]"
+              onClick={cancelRevision}
+              disabled={uploading}
+              className="btn-ghost py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-50"
             >
               Batal
             </button>

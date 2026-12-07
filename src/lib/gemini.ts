@@ -32,6 +32,27 @@ export interface GeneratedAsset {
   provider: 'gemini'
 }
 
+export type InlineImage = {
+  mimeType: string
+  data: string
+}
+
+/** Input multimodal (gambar) pada Interactions API baru tersedia di v1beta. */
+const GEMINI_API_VERSION = 'v1beta'
+
+function buildInteractionInput(prompt: string, images?: InlineImage[]) {
+  if (!images || images.length === 0) return prompt
+
+  return [
+    { type: 'text' as const, text: prompt },
+    ...images.map((image) => ({
+      type: 'image' as const,
+      data: image.data,
+      mime_type: image.mimeType,
+    })),
+  ]
+}
+
 function extensionForMime(mimeType: string, taskType: TaskType) {
   if (mimeType.includes('jpeg')) return 'jpg'
   if (mimeType.includes('webp')) return 'webp'
@@ -46,11 +67,13 @@ export async function generateGeminiAsset({
   modelId,
   prompt,
   sessionId,
+  images,
 }: {
   taskType: TaskType
   modelId: string
   prompt: string
   sessionId?: string
+  images?: InlineImage[]
 }): Promise<GeneratedAsset> {
   const model = getModelOption(modelId)
   const supported = model
@@ -82,11 +105,11 @@ export async function generateGeminiAsset({
     )
   }
 
-  const ai = new GoogleGenAI({ apiKey })
+  const ai = new GoogleGenAI({ apiKey, apiVersion: GEMINI_API_VERSION })
 
   const interaction = await ai.interactions.create({
     model: modelId,
-    input: prompt,
+    input: buildInteractionInput(prompt, images),
     stream: false,
     response_format:
       taskType === 'image'
@@ -172,11 +195,13 @@ export async function generateGeminiText({
   prompt,
   taskType,
   instructions,
+  images,
 }: {
   modelId: string
   prompt: string
   taskType: 'text' | 'coding'
   instructions?: string
+  images?: InlineImage[]
 }) {
   const model = getModelOption(modelId)
   const supported = model
@@ -205,12 +230,12 @@ export async function generateGeminiText({
     )
   }
 
-  const ai = new GoogleGenAI({ apiKey })
+  const ai = new GoogleGenAI({ apiKey, apiVersion: GEMINI_API_VERSION })
 
   try {
     const interaction = await ai.interactions.create({
       model: modelId,
-      input: prompt,
+      input: buildInteractionInput(prompt, images),
       stream: false,
       system_instruction: systemPrompt,
     })

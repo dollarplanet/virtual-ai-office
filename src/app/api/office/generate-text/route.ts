@@ -1,4 +1,8 @@
 import { NextResponse } from 'next/server'
+import {
+  buildAttachmentContext,
+  normalizeIncomingAttachments,
+} from '@/lib/attachment-storage'
 import { DeepSeekGenerationError, generateDeepSeekText } from '@/lib/deepseek'
 import { GeminiGenerationError, generateGeminiText } from '@/lib/gemini'
 import { getModelOption, isGeminiModelForTask } from '@/office/models'
@@ -13,6 +17,7 @@ type Body = {
   prompt?: string
   instructions?: string
   sessionId?: string
+  attachments?: unknown
 }
 
 export async function POST(request: Request) {
@@ -65,11 +70,29 @@ export async function POST(request: Request) {
   }
 
   const instructions = body.instructions?.trim() || undefined
+  const attachments = normalizeIncomingAttachments(body.attachments)
+  const attachmentContext = await buildAttachmentContext(attachments)
+  const promptWithAttachments = `${prompt}${attachmentContext.promptSuffix}`
+  const imageNote =
+    !isGemini && attachmentContext.images.length > 0
+      ? `\n\nCatatan: ${attachmentContext.imageNames.length} lampiran gambar tidak dapat dibaca oleh model teks ini. Gunakan nama dan konteks lampiran sebagai rujukan.`
+      : ''
 
   try {
     const result = isGemini
-      ? await generateGeminiText({ modelId, prompt, taskType, instructions })
-      : await generateDeepSeekText({ modelId, prompt, taskType, instructions })
+      ? await generateGeminiText({
+          modelId,
+          prompt: promptWithAttachments,
+          taskType,
+          instructions,
+          images: attachmentContext.images,
+        })
+      : await generateDeepSeekText({
+          modelId,
+          prompt: `${promptWithAttachments}${imageNote}`,
+          taskType,
+          instructions,
+        })
 
     return NextResponse.json(
       { ok: true, ...result },

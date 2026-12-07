@@ -3,6 +3,7 @@ import type {
   HireResult,
   OfficeState,
   TaskActionResult,
+  TaskAttachment,
   TaskInput,
 } from './types'
 
@@ -24,7 +25,11 @@ export interface OfficeSource {
   cancelTask(taskId: string): void
   retryTask(taskId: string): void
   approveTask(taskId: string): TaskActionResult
-  requestRevision(taskId: string, note: string): TaskActionResult
+  requestRevision(
+    taskId: string,
+    note: string,
+    attachments?: TaskAttachment[],
+  ): TaskActionResult
   moveEmployeeToSeat(employeeId: string, seatId: string): TaskActionResult
   flushPersistence(): void
   reset(): void

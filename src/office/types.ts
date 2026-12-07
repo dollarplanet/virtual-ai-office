@@ -146,6 +146,24 @@ export interface TaskOutput {
   live?: boolean
 }
 
+export type AttachmentKind = 'image' | 'document'
+
+export interface TaskAttachment {
+  id: string
+  name: string
+  kind: AttachmentKind
+  mimeType: string
+  size: number
+  url: string
+  createdAt: number
+}
+
+export interface AttachmentUploadResult {
+  ok: boolean
+  attachment?: TaskAttachment
+  reason?: string
+}
+
 export interface Task {
   id: string
   title: string
@@ -161,6 +179,7 @@ export interface Task {
   output?: TaskOutput
   approval?: ApprovalRequest
   revisions?: TaskRevision[]
+  attachments?: TaskAttachment[]
   error?: string
   createdAt: number
   assignedAt?: number
@@ -208,6 +227,7 @@ export interface TaskInput {
   title: string
   instruction: string
   skillType: SkillType
+  attachments?: TaskAttachment[]
 }
 
 export interface SprintTaskSummary {

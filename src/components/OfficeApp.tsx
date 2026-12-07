@@ -506,11 +506,11 @@ export function OfficeApp() {
           )
           return result
         }}
-        onRequestRevision={(taskId, note) => {
-          const result = source.requestRevision(taskId, note)
+        onRequestRevision={(taskId, note, attachments) => {
+          const result = source.requestRevision(taskId, note, attachments)
           if (result.ok) {
             source.flushPersistence()
-            notify('Catatan revisi dikirim ke karyawan.', 'info')
+            notify('Permintaan revisi dikirim ke karyawan.', 'info')
           }
           return result
         }}

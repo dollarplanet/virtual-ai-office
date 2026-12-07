@@ -1,10 +1,19 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ListPlus, Plus, UserPlus } from 'lucide-react'
+import { ChevronDown, ListPlus, Paperclip, Plus, UserPlus } from 'lucide-react'
 
+import { deleteTaskAttachment } from '@/office/attachments'
 import { TASK_META, TASK_STATUS_META } from '@/office/task-meta'
-import type { Employee, SkillType, Task, TaskActionResult, TaskInput } from '@/office/types'
+import type {
+  Employee,
+  SkillType,
+  Task,
+  TaskActionResult,
+  TaskAttachment,
+  TaskInput,
+} from '@/office/types'
+import { AttachmentPicker } from './AttachmentPicker'
 
 const SKILL_ORDER: SkillType[] = ['image', 'video', 'text', 'coding']
 
@@ -25,6 +34,8 @@ export function TaskBoard({
   const [title, setTitle] = useState('')
   const [instruction, setInstruction] = useState('')
   const [skillType, setSkillType] = useState<SkillType>('text')
+  const [attachments, setAttachments] = useState<TaskAttachment[]>([])
+  const [uploading, setUploading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const backlog = tasks.filter((task) => task.status === 'backlog')
@@ -39,13 +50,30 @@ export function TaskBoard({
 
   function create() {
     setError(null)
-    const result = onCreateTask({ title, instruction, skillType })
+    if (uploading) {
+      setError('Tunggu lampiran selesai diunggah.')
+      return
+    }
+    const result = onCreateTask({ title, instruction, skillType, attachments })
     if (!result.ok) {
       setError(result.reason ?? 'Gagal membuat task.')
       return
     }
     setTitle('')
     setInstruction('')
+    setAttachments([])
+    setCreating(false)
+  }
+
+  function cancelCreate() {
+    if (uploading) return
+    for (const attachment of attachments) {
+      void deleteTaskAttachment(attachment)
+    }
+    setTitle('')
+    setInstruction('')
+    setAttachments([])
+    setError(null)
     setCreating(false)
   }
 
@@ -87,6 +115,15 @@ export function TaskBoard({
               className="input-field resize-none text-[11px] leading-relaxed"
               maxLength={4000}
             />
+
+            <div className="mt-2">
+              <AttachmentPicker
+                attachments={attachments}
+                onChange={setAttachments}
+                onUploadingChange={setUploading}
+              />
+            </div>
+
             <div className="mt-2 grid grid-cols-4 gap-1.5">
               {SKILL_ORDER.map((item) => {
                 const meta = TASK_META[item]
@@ -114,14 +151,20 @@ export function TaskBoard({
               <p className="mt-2 text-[9.5px] text-rose-300">{error}</p>
             )}
             <div className="mt-2 flex gap-2">
-              <button type="button" onClick={create} className="btn-primary flex-1 py-2 text-[11px]">
+              <button
+                type="button"
+                onClick={create}
+                disabled={uploading}
+                className="btn-primary flex-1 py-2 text-[11px] disabled:cursor-not-allowed disabled:opacity-50"
+              >
                 <ListPlus size={13} />
                 Tambah ke Backlog
               </button>
               <button
                 type="button"
-                onClick={() => setCreating(false)}
-                className="btn-ghost py-2 text-[10px]"
+                onClick={cancelCreate}
+                disabled={uploading}
+                className="btn-ghost py-2 text-[10px] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Batal
               </button>
@@ -263,6 +306,12 @@ function TaskCard({
           <p className="mt-0.5 line-clamp-2 text-[9.5px] leading-relaxed text-slate-500">
             {task.instruction}
           </p>
+          {task.attachments && task.attachments.length > 0 && (
+            <p className="mt-1 inline-flex items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.03] px-1.5 py-0.5 text-[8.5px] text-slate-400">
+              <Paperclip size={9} />
+              {task.attachments.length} lampiran
+            </p>
+          )}
           <div className="mt-1 flex items-center gap-1.5 text-[8.5px] text-slate-500">
             {assigned ? (
               <>

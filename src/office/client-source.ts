@@ -1,4 +1,5 @@
 import { createAppearance, randomAppearanceSeed } from './appearance'
+import { MAX_TASK_ATTACHMENTS } from './attachments'
 import { DEFAULT_ROLE, FALLBACK_NAMES } from './defaults'
 import {
   formatGeminiLabel,
@@ -21,6 +22,7 @@ import type {
   Task,
   TaskActionResult,
   TaskActivity,
+  TaskAttachment,
   TaskInput,
   TaskOutput,
   TaskStatus,
@@ -92,6 +94,16 @@ function buildPrompt(employee: Employee, task: Task) {
     parts.push(`Instruksi skill: ${employee.skillInstructions.trim()}`)
   }
   parts.push(`Tugas: ${task.instruction.trim()}`)
+
+  if (task.attachments?.length) {
+    const list = task.attachments
+      .map(
+        (attachment) =>
+          `- ${attachment.name} (${attachment.kind === 'image' ? 'gambar' : 'dokumen teks'}, ${attachment.mimeType})`,
+      )
+      .join('\n')
+    parts.push(`Lampiran task:\n${list}`)
+  }
 
   if (task.revisions?.length) {
     if (task.output?.text?.trim()) {
@@ -391,6 +403,12 @@ export class OfficeClientSource implements OfficeSource {
     if (!SKILL_TYPES.includes(input.skillType)) {
       return { ok: false, reason: 'Tipe skill tidak valid.' }
     }
+    if ((input.attachments?.length ?? 0) > MAX_TASK_ATTACHMENTS) {
+      return {
+        ok: false,
+        reason: `Maksimal ${MAX_TASK_ATTACHMENTS} file lampiran per task.`,
+      }
+    }
 
     const time = now()
     const task: Task = {
@@ -406,6 +424,10 @@ export class OfficeClientSource implements OfficeSource {
       activity: null,
       progress: 0,
       messages: [],
+      attachments:
+        input.attachments && input.attachments.length > 0
+          ? [...input.attachments]
+          : undefined,
       createdAt: time,
     }
 
@@ -601,7 +623,11 @@ export class OfficeClientSource implements OfficeSource {
     return { ok: true, taskId }
   }
 
-  requestRevision(taskId: string, note: string): TaskActionResult {
+  requestRevision(
+    taskId: string,
+    note: string,
+    attachments: TaskAttachment[] = [],
+  ): TaskActionResult {
     const task = this.findTask(taskId)
     if (!task) return { ok: false, reason: 'Task tidak ditemukan.' }
     if (task.status !== 'review') {
@@ -609,8 +635,11 @@ export class OfficeClientSource implements OfficeSource {
     }
 
     const trimmed = note.trim()
-    if (trimmed.length < 3) {
-      return { ok: false, reason: 'Catatan revisi minimal 3 karakter.' }
+    if (trimmed.length < 3 && attachments.length === 0) {
+      return {
+        ok: false,
+        reason: 'Tulis catatan revisi minimal 3 karakter atau lampirkan file.',
+      }
     }
 
     const employee = task.assignedEmployeeId
@@ -620,16 +649,39 @@ export class OfficeClientSource implements OfficeSource {
       return { ok: false, reason: 'Karyawan untuk task ini tidak tersedia.' }
     }
 
+    const existing = task.attachments ?? []
+    const mergedAttachments = [...existing]
+    for (const attachment of attachments) {
+      if (!mergedAttachments.some((item) => item.id === attachment.id)) {
+        mergedAttachments.push(attachment)
+      }
+    }
+    if (mergedAttachments.length > MAX_TASK_ATTACHMENTS) {
+      return {
+        ok: false,
+        reason: `Maksimal ${MAX_TASK_ATTACHMENTS} file lampiran per task.`,
+      }
+    }
+
+    const revisionNote =
+      trimmed || 'Periksa lampiran revisi yang baru diunggah.'
     const revision = {
       id: makeId('revision'),
-      note: trimmed,
+      note: revisionNote,
       createdAt: now(),
     }
 
+    const attachmentNames = attachments
+      .map((attachment) => attachment.name)
+      .join(', ')
     this.appendMessage(taskId, {
       role: 'user',
       kind: 'note',
-      text: `Revisi: ${trimmed}`,
+      text: trimmed
+        ? `Revisi: ${trimmed}${
+            attachmentNames ? `\nLampiran revisi: ${attachmentNames}` : ''
+          }`
+        : `Revisi dengan lampiran baru: ${attachmentNames}`,
     })
 
     this.patchTask(taskId, {
@@ -642,6 +694,8 @@ export class OfficeClientSource implements OfficeSource {
       error: undefined,
       approval: undefined,
       revisions: [...(task.revisions ?? []), revision],
+      attachments:
+        mergedAttachments.length > 0 ? mergedAttachments : undefined,
       ...(task.seatId ? {} : { queueOrder: this.nextQueueOrder(employee.id) }),
     })
 
@@ -853,6 +907,7 @@ export class OfficeClientSource implements OfficeSource {
           modelId: model.id,
           prompt,
           sessionId: task.id,
+          attachments: task.attachments ?? [],
         }),
         signal: controller.signal,
       })
@@ -940,6 +995,7 @@ export class OfficeClientSource implements OfficeSource {
           prompt,
           instructions: employee.skillInstructions,
           sessionId: task.id,
+          attachments: task.attachments ?? [],
         }),
         signal: controller.signal,
       })
@@ -1347,6 +1403,10 @@ export class OfficeClientSource implements OfficeSource {
               activity: null,
             }
           })
+          .map((task) => ({
+            ...task,
+            attachments: task.attachments?.slice(0, MAX_TASK_ATTACHMENTS),
+          }))
       : []
 
     return { employees, tasks }
