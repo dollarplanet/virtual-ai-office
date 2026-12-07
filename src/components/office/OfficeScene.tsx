@@ -1,11 +1,12 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useRef } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef } from 'react'
 import { Canvas, useThree } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
 import { BENCHES, BEANBAGS, DESKS, ROOM, SEATS, SOFAS } from '@/office/seat-layout'
+import type { ScreenSource } from '@/office/screen'
 import type { SprintTaskSummary, VirtualEmployee } from '@/office/types'
 import type { WallThemeId } from '@/office/wall-themes'
 import { EmployeeAvatar } from './EmployeeAvatar'
@@ -14,6 +15,13 @@ import { OfficeEnvironment } from './OfficeEnvironment'
 import { OfficeRoom } from './OfficeRoom'
 import { RobotVacuum } from './RobotVacuum'
 import { SeatMarker } from './SeatMarker'
+
+// Batasi geser pandangan di sekitar ruangan agar kantor tidak keluar layar.
+const PAN_LIMIT_X = 2.5
+const PAN_LIMIT_Z = 2.5
+const PAN_LIMIT_Y_MIN = 0.1
+const PAN_LIMIT_Y_MAX = 1.6
+const MIN_ZOOM_DISTANCE = 14
 
 function CameraRig({ resetToken }: { resetToken: number }) {
   const controls = useRef<OrbitControlsImpl>(null)
@@ -26,6 +34,41 @@ function CameraRig({ resetToken }: { resetToken: number }) {
     controls.current.update()
   }, [camera, resetToken])
 
+  const clampPan = useCallback(() => {
+    const control = controls.current
+    if (!control) return
+
+    const target = control.target
+    const nextX = THREE.MathUtils.clamp(target.x, -PAN_LIMIT_X, PAN_LIMIT_X)
+    const nextY = THREE.MathUtils.clamp(target.y, PAN_LIMIT_Y_MIN, PAN_LIMIT_Y_MAX)
+    const nextZ = THREE.MathUtils.clamp(target.z, -PAN_LIMIT_Z, PAN_LIMIT_Z)
+    const dx = nextX - target.x
+    const dy = nextY - target.y
+    const dz = nextZ - target.z
+
+    if (
+      Math.abs(dx) < 0.0001 &&
+      Math.abs(dy) < 0.0001 &&
+      Math.abs(dz) < 0.0001
+    ) {
+      return
+    }
+
+    // Geser kamera bersama target agar sudut pandang tidak berubah, hanya
+    // posisi pandangnya yang dibatasi di sekitar ruangan.
+    target.set(nextX, nextY, nextZ)
+    camera.position.x += dx
+    camera.position.y += dy
+    camera.position.z += dz
+  }, [camera])
+
+  useEffect(() => {
+    const control = controls.current
+    if (!control) return
+    control.addEventListener('change', clampPan)
+    return () => control.removeEventListener('change', clampPan)
+  }, [clampPan])
+
   return (
     <OrbitControls
       ref={controls}
@@ -37,7 +80,7 @@ function CameraRig({ resetToken }: { resetToken: number }) {
       screenSpacePanning
       panSpeed={0.75}
       zoomSpeed={0.85}
-      minDistance={22}
+      minDistance={MIN_ZOOM_DISTANCE}
       maxDistance={50}
       enableDamping
       dampingFactor={0.08}
@@ -58,17 +101,21 @@ function SceneContents({
   employees,
   sprintTasks,
   wallTheme,
+  screenSource,
   selectedId,
   showSeatMarkers,
   onSelect,
+  onOpenScreen,
   resetToken,
 }: {
   employees: VirtualEmployee[]
   sprintTasks: SprintTaskSummary[]
   wallTheme: WallThemeId
+  screenSource: ScreenSource
   selectedId: string | null
   showSeatMarkers: boolean
   onSelect: (sessionId: string | null) => void
+  onOpenScreen: () => void
   resetToken: number
 }) {
   const occupied = useMemo(
@@ -87,7 +134,12 @@ function SceneContents({
   return (
     <>
       <OfficeEnvironment />
-      <OfficeRoom sprintTasks={sprintTasks} wallTheme={wallTheme} />
+      <OfficeRoom
+        sprintTasks={sprintTasks}
+        wallTheme={wallTheme}
+        screenSource={screenSource}
+        onOpenScreen={onOpenScreen}
+      />
 
       {DESKS.map((spec) => {
         const employee = occupied.get(spec.seatId)
@@ -146,17 +198,21 @@ export function OfficeScene({
   employees,
   sprintTasks,
   wallTheme,
+  screenSource,
   selectedId,
   showSeatMarkers,
   onSelect,
+  onOpenScreen,
   resetToken,
 }: {
   employees: VirtualEmployee[]
   sprintTasks: SprintTaskSummary[]
   wallTheme: WallThemeId
+  screenSource: ScreenSource
   selectedId: string | null
   showSeatMarkers: boolean
   onSelect: (sessionId: string | null) => void
+  onOpenScreen: () => void
   resetToken: number
 }) {
   return (
@@ -176,9 +232,11 @@ export function OfficeScene({
           employees={employees}
           sprintTasks={sprintTasks}
           wallTheme={wallTheme}
+          screenSource={screenSource}
           selectedId={selectedId}
           showSeatMarkers={showSeatMarkers}
           onSelect={onSelect}
+          onOpenScreen={onOpenScreen}
           resetToken={resetToken}
         />
       </Suspense>

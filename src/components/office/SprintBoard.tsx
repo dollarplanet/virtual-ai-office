@@ -1,12 +1,17 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { Html, useCursor } from '@react-three/drei'
 import * as THREE from 'three'
 import { TASK_META, TASK_STATUS_META } from '@/office/task-meta'
+import type { ScreenSource } from '@/office/screen'
 import type { SprintTaskSummary } from '@/office/types'
+import { YouTubePlayer } from './YouTubePlayer'
 
 const BOARD_WIDTH = 960
 const BOARD_HEIGHT = 486
+const SCREEN_WIDTH = 4.45
+const SCREEN_HEIGHT = 2.25
 
 function roundRect(
   ctx: CanvasRenderingContext2D,
@@ -198,8 +203,19 @@ function drawBoard(
   }
 }
 
-export function SprintBoard({ tasks }: { tasks: SprintTaskSummary[] }) {
+export function SprintBoard({
+  tasks,
+  screen,
+  onOpenScreen,
+}: {
+  tasks: SprintTaskSummary[]
+  screen: ScreenSource
+  onOpenScreen: () => void
+}) {
   const [index, setIndex] = useState(0)
+  const [hovered, setHovered] = useState(false)
+  useCursor(hovered)
+
   const activeIndex = tasks.length ? index % tasks.length : 0
   const task = tasks[activeIndex]
 
@@ -230,11 +246,12 @@ export function SprintBoard({ tasks }: { tasks: SprintTaskSummary[] }) {
   }, [tasks.length])
 
   useEffect(() => {
+    if (screen.mode !== 'tasks') return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
     drawBoard(ctx, task, activeIndex, tasks.length)
     texture.needsUpdate = true
-  }, [activeIndex, canvas, task, tasks.length, texture])
+  }, [activeIndex, canvas, screen.mode, task, tasks.length, texture])
 
   useEffect(() => {
     return () => {
@@ -244,25 +261,66 @@ export function SprintBoard({ tasks }: { tasks: SprintTaskSummary[] }) {
 
   return (
     <group position={[-4.65, 2.42, -5.9]}>
+      {/* Monitor body / bezel */}
       <mesh castShadow>
         <boxGeometry args={[4.7, 2.5, 0.08]} />
-        <meshStandardMaterial color="#18222b" roughness={0.42} metalness={0.3} />
+        <meshStandardMaterial color="#0b1117" roughness={0.38} metalness={0.32} />
       </mesh>
+
+      {/* Inner black bezel */}
+      <mesh position={[0, 0, 0.042]}>
+        <planeGeometry args={[4.56, 2.36]} />
+        <meshStandardMaterial color="#05080c" roughness={0.32} metalness={0.25} />
+      </mesh>
+
+      {/* Screen */}
       <mesh position={[0, 0, 0.05]}>
-        <planeGeometry args={[4.45, 2.25]} />
+        <planeGeometry args={[SCREEN_WIDTH, SCREEN_HEIGHT]} />
         <meshBasicMaterial map={texture} toneMapped={false} />
       </mesh>
-      <mesh position={[0, -1.3, 0.08]} castShadow>
-        <boxGeometry args={[4.3, 0.05, 0.12]} />
-        <meshStandardMaterial color="#33404c" roughness={0.5} metalness={0.3} />
+
+      {screen.mode === 'youtube' && (
+        <Html
+          transform
+          position={[0, 0, 0.07]}
+          distanceFactor={4}
+          zIndexRange={[12, 0]}
+          style={{ width: 445, height: 225 }}
+        >
+          <YouTubePlayer
+            videoId={screen.videoId}
+            playback={screen.playback}
+            onOpenScreen={onOpenScreen}
+          />
+        </Html>
+      )}
+
+      {/* Click area for the whole monitor, including the bezel. */}
+      <mesh
+        position={[0, 0, 0.09]}
+        onClick={(event) => {
+          event.stopPropagation()
+          onOpenScreen()
+        }}
+        onPointerOver={(event) => {
+          event.stopPropagation()
+          setHovered(true)
+        }}
+        onPointerOut={() => setHovered(false)}
+      >
+        <planeGeometry args={[4.7, 2.5]} />
+        <meshBasicMaterial
+          transparent
+          opacity={0}
+          depthWrite={false}
+          colorWrite={false}
+        />
       </mesh>
-      <mesh position={[1.55, -1.27, 0.1]}>
-        <boxGeometry args={[0.22, 0.025, 0.035]} />
-        <meshStandardMaterial color="#e8e2d2" roughness={0.7} />
-      </mesh>
-      <mesh position={[1.28, -1.27, 0.1]}>
-        <boxGeometry args={[0.18, 0.025, 0.035]} />
-        <meshStandardMaterial color="#9b3b34" roughness={0.7} />
+
+      {/* Power LED */}
+      <mesh position={[2.28, -1.185, 0.05]}>
+        <circleGeometry args={[0.016, 12]} />
+        <meshBasicMaterial color="#34d399" toneMapped={false} />
       </mesh>
     </group>
   )

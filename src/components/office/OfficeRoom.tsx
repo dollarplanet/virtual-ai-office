@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import * as THREE from 'three'
 import { getFloorTexture } from '@/lib/textures'
 import { ROOM } from '@/office/seat-layout'
+import type { ScreenSource } from '@/office/screen'
 import type { SprintTaskSummary } from '@/office/types'
 import { getWallTheme, type WallThemeId } from '@/office/wall-themes'
 import { SprintBoard } from './SprintBoard'
@@ -361,9 +362,13 @@ function WallFrames() {
 export function OfficeRoom({
   sprintTasks,
   wallTheme,
+  screenSource,
+  onOpenScreen,
 }: {
   sprintTasks: SprintTaskSummary[]
   wallTheme: WallThemeId
+  screenSource: ScreenSource
+  onOpenScreen: () => void
 }) {
   const floor = useMemo(() => getFloorTexture(), [])
   const theme = getWallTheme(wallTheme)
@@ -422,7 +427,11 @@ export function OfficeRoom({
       </mesh>
 
       {/* Wall decor */}
-      <SprintBoard tasks={sprintTasks} />
+      <SprintBoard
+        tasks={sprintTasks}
+        screen={screenSource}
+        onOpenScreen={onOpenScreen}
+      />
       <CorkBoard />
       <WallClock />
       <WallFrames />

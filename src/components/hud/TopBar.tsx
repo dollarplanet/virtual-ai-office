@@ -4,8 +4,8 @@ import {
   Building2,
   ListTodo,
   Maximize2,
+  MonitorPlay,
   Plus,
-  RotateCcw,
   Settings2,
   Sparkles,
   Users,
@@ -21,10 +21,10 @@ export function TopBar({
   deepseekLive,
   onOpenStaff,
   onOpenTasks,
+  onOpenScreen,
   onOpenHire,
   onOpenSettings,
   onResetCamera,
-  onReset,
 }: {
   employeesCount: number
   activeSeats: number
@@ -35,10 +35,10 @@ export function TopBar({
   deepseekLive: boolean
   onOpenStaff: () => void
   onOpenTasks: () => void
+  onOpenScreen: () => void
   onOpenHire: () => void
   onOpenSettings: () => void
   onResetCamera: () => void
-  onReset: () => void
 }) {
   const anyProvider = geminiLive || deepseekLive
   const providerLabel =
@@ -107,6 +107,16 @@ export function TopBar({
           </span>
         </button>
 
+        <button
+          type="button"
+          onClick={onOpenScreen}
+          className="btn-ghost h-9 px-2.5"
+          title="Sumber layar monitor"
+        >
+          <MonitorPlay size={14} />
+          <span className="hidden md:inline">Layar</span>
+        </button>
+
         <button type="button" onClick={onOpenHire} className="btn-primary h-9 px-2.5 text-[11px] md:px-3">
           <Plus size={13} />
           <span className="hidden sm:inline">Rekrut</span>
@@ -129,15 +139,6 @@ export function TopBar({
           title="Reset kamera"
         >
           <Maximize2 size={14} />
-        </button>
-
-        <button
-          type="button"
-          onClick={onReset}
-          className="btn-ghost hidden size-9 px-0 text-rose-200 hover:text-rose-100 xl:inline-flex"
-          title="Reset kantor"
-        >
-          <RotateCcw size={14} />
         </button>
       </div>
     </div>

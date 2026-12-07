@@ -10,6 +10,7 @@ import {
 import { buildEmployeeViews } from '@/office/selectors'
 import { useOfficeStore } from '@/office/use-office-store'
 import { SEATS } from '@/office/seat-layout'
+import type { ScreenSource } from '@/office/screen'
 import {
   DEFAULT_WALL_THEME_ID,
   isWallThemeId,
@@ -24,6 +25,7 @@ import type {
 import { EmployeeDrawer } from './hud/EmployeeDrawer'
 import { EmptyState } from './hud/EmptyState'
 import { HirePanel } from './hud/HirePanel'
+import { ScreenDialog } from './hud/ScreenDialog'
 import { SettingsPanel } from './hud/SettingsPanel'
 import { StaffPanel } from './hud/StaffPanel'
 import { StatusLegend } from './hud/StatusLegend'
@@ -59,6 +61,8 @@ export function OfficeApp() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>(null)
   const [hireOpen, setHireOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [screenOpen, setScreenOpen] = useState(false)
+  const [screenSource, setScreenSource] = useState<ScreenSource>({ mode: 'tasks' })
   const [resetToken, setResetToken] = useState(0)
   const [toast, setToast] = useState<Toast | null>(null)
   const [providers, setProviders] = useState<{ gemini: boolean; deepseek: boolean } | null>(
@@ -191,7 +195,9 @@ export function OfficeApp() {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return
-      if (settingsOpen) {
+      if (screenOpen) {
+        setScreenOpen(false)
+      } else if (settingsOpen) {
         setSettingsOpen(false)
       } else if (hireOpen) {
         setHireOpen(false)
@@ -205,7 +211,7 @@ export function OfficeApp() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [hireOpen, selectedEmployeeId, selectedTaskId, settingsOpen, sidebarTab])
+  }, [hireOpen, screenOpen, selectedEmployeeId, selectedTaskId, settingsOpen, sidebarTab])
 
   const notify = useCallback((message: string, tone: Toast['tone'] = 'info') => {
     setToast({ message, tone })
@@ -305,21 +311,6 @@ export function OfficeApp() {
     [notify, source],
   )
 
-  const handleReset = useCallback(() => {
-    if (
-      (employees.length > 0 || tasks.length > 0) &&
-      !window.confirm('Reset semua karyawan, task, dan riwayat?')
-    ) {
-      return
-    }
-    source.reset()
-    setSelectedEmployeeId(null)
-    setSelectedTaskId(null)
-    setSidebarTab(null)
-    setHireOpen(false)
-    notify('Kantor sudah direset.', 'info')
-  }, [employees.length, notify, source, tasks.length])
-
   const handleSettingsSaved = useCallback(() => {
     void refreshProviders()
     void refreshGeminiModels()
@@ -343,6 +334,7 @@ export function OfficeApp() {
     !sidebarTab &&
     !hireOpen &&
     !settingsOpen &&
+    !screenOpen &&
     !selectedEmployee &&
     !selectedTask
 
@@ -353,12 +345,14 @@ export function OfficeApp() {
           employees={employeeViews}
           sprintTasks={sprintTasks}
           wallTheme={wallTheme}
+          screenSource={screenSource}
           selectedId={selectedEmployeeId}
           showSeatMarkers={sidebarTab === 'staff'}
           onSelect={(employeeId) => {
             setSelectedEmployeeId(employeeId)
             setSelectedTaskId(null)
           }}
+          onOpenScreen={() => setScreenOpen(true)}
           resetToken={resetToken}
         />
       </div>
@@ -376,10 +370,10 @@ export function OfficeApp() {
         deepseekLive={providers?.deepseek ?? false}
         onOpenStaff={openStaff}
         onOpenTasks={openTasks}
+        onOpenScreen={() => setScreenOpen(true)}
         onOpenHire={() => setHireOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onResetCamera={() => setResetToken((value) => value + 1)}
-        onReset={handleReset}
       />
 
       {sidebarTab && (
@@ -539,6 +533,13 @@ export function OfficeApp() {
         onClose={() => setSettingsOpen(false)}
         onSaved={handleSettingsSaved}
         wallTheme={wallTheme}
+      />
+
+      <ScreenDialog
+        open={screenOpen}
+        current={screenSource}
+        onClose={() => setScreenOpen(false)}
+        onApply={setScreenSource}
       />
 
       {!selectedEmployee && !selectedTask && employeeViews.length > 0 && (
