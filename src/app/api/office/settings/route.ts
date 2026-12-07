@@ -3,7 +3,9 @@ import {
   clearProviderApiKey,
   getDeepSeekSettingsStatus,
   getGeminiSettingsStatus,
+  getWallTheme,
   saveProviderApiKey,
+  saveWallTheme,
   type ApiKeyProvider,
 } from '@/lib/settings-store'
 
@@ -16,26 +18,50 @@ function parseProvider(value: unknown): ApiKeyProvider | null {
 }
 
 export async function GET() {
-  const [gemini, deepseek] = await Promise.all([
+  const [gemini, deepseek, wallTheme] = await Promise.all([
     getGeminiSettingsStatus(),
     getDeepSeekSettingsStatus(),
+    getWallTheme(),
   ])
   return NextResponse.json(
-    { gemini, deepseek },
+    { gemini, deepseek, wallTheme },
     { headers: { 'Cache-Control': 'no-store' } },
   )
 }
 
 export async function POST(request: Request) {
-  let body: { provider?: unknown; apiKey?: unknown }
+  let body: { provider?: unknown; apiKey?: unknown; wallTheme?: unknown }
 
   try {
-    body = (await request.json()) as { provider?: unknown; apiKey?: unknown }
+    body = (await request.json()) as {
+      provider?: unknown
+      apiKey?: unknown
+      wallTheme?: unknown
+    }
   } catch {
     return NextResponse.json(
       { ok: false, message: 'Body JSON tidak valid.' },
       { status: 400 },
     )
+  }
+
+  if (body.wallTheme !== undefined) {
+    try {
+      const wallTheme = await saveWallTheme(body.wallTheme)
+      return NextResponse.json(
+        { ok: true, wallTheme },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
+    } catch (error) {
+      return NextResponse.json(
+        {
+          ok: false,
+          message:
+            error instanceof Error ? error.message : 'Gagal menyimpan tema dinding.',
+        },
+        { status: 400 },
+      )
+    }
   }
 
   const provider = parseProvider(body.provider ?? 'gemini')

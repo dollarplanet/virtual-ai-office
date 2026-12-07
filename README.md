@@ -61,6 +61,7 @@ Antrian kosong → keluar, bangku bebas
   - Koding: Gemini atau DeepSeek (output kode, tanpa eksekusi).
 - Model Gemini diambil dinamis dari API key, termasuk model Flash.
 - Pengaturan API key Gemini/DeepSeek dari UI, disimpan server-side di **MongoDB**.
+- Tema warna dinding kantor bisa diganti dari menu Pengaturan dan disimpan di MongoDB.
 - Karyawan, task, dan status workflow disimpan di **MongoDB**, sehingga persisten lintas browser/device.
 - Appearance karyawan acak dan persisten.
 
@@ -97,7 +98,7 @@ Database default: `virtual_ai_office`.
 | Collection | Document | Isi |
 | --- | --- | --- |
 | `office_state` | `workflow` | `employees`, `tasks`, `seats` (peta employeeId → seatId), `updatedAt` |
-| `settings` | `api-keys` | API key Gemini & DeepSeek, `updatedAt` |
+| `settings` | `api-keys` | API key Gemini & DeepSeek, `wallTheme`, `updatedAt` |
 
 - MongoDB adalah sumber utama saat halaman dimuat.
 - Posisi bangku karyawan aktif ikut tersimpan di `tasks[].seatId` dan `seats`, lalu dipakai kembali di semua sesi browser.
@@ -138,7 +139,7 @@ Key disimpan di MongoDB (`virtual_ai_office.settings`, dokumen `api-keys`). Brow
 | --- | --- | --- |
 | GET | `/api/office/providers` | Status key Gemini & DeepSeek |
 | GET | `/api/office/models` | Daftar model Gemini yang didukung key |
-| GET/POST/DELETE | `/api/office/settings` | Simpan/hapus API key (`?provider=gemini\|deepseek`) |
+| GET/POST/DELETE | `/api/office/settings` | Simpan/hapus API key dan tema dinding (`?provider=gemini\|deepseek`) |
 | GET | `/api/office/state` | Baca state karyawan & task dari MongoDB |
 | POST/PUT | `/api/office/state` | Simpan state karyawan & task ke MongoDB |
 | DELETE | `/api/office/state` | Hapus dokumen state workflow |

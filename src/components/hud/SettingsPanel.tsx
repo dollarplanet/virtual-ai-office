@@ -8,11 +8,13 @@ import {
   ExternalLink,
   KeyRound,
   Loader2,
+  Palette,
   ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { WALL_THEMES, type WallThemeId } from '@/office/wall-themes'
 
 type Provider = 'gemini' | 'deepseek'
 
@@ -54,10 +56,12 @@ export function SettingsPanel({
   open,
   onClose,
   onSaved,
+  wallTheme,
 }: {
   open: boolean
   onClose: () => void
   onSaved: () => void
+  wallTheme: WallThemeId
 }) {
   const [provider, setProvider] = useState<Provider>('gemini')
   const [statuses, setStatuses] = useState<Record<Provider, SettingsStatus | null>>({
@@ -70,6 +74,10 @@ export function SettingsPanel({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [selectedTheme, setSelectedTheme] = useState<WallThemeId>(wallTheme)
+  const [themeSaving, setThemeSaving] = useState(false)
+  const [themeError, setThemeError] = useState<string | null>(null)
+  const [themeMessage, setThemeMessage] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -80,6 +88,9 @@ export function SettingsPanel({
     setShowKey(false)
     setError(null)
     setMessage(null)
+    setThemeSaving(false)
+    setThemeError(null)
+    setThemeMessage(null)
     setLoading(true)
 
     fetch('/api/office/settings', { cache: 'no-store' })
@@ -106,6 +117,10 @@ export function SettingsPanel({
       cancelled = true
     }
   }, [open])
+
+  useEffect(() => {
+    if (open) setSelectedTheme(wallTheme)
+  }, [open, wallTheme])
 
   if (!open) return null
 
@@ -187,6 +202,37 @@ export function SettingsPanel({
     }
   }
 
+  async function chooseTheme(nextTheme: WallThemeId) {
+    if (themeSaving || nextTheme === selectedTheme) return
+    setThemeSaving(true)
+    setThemeError(null)
+    setThemeMessage(null)
+    try {
+      const response = await fetch('/api/office/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ wallTheme: nextTheme }),
+      })
+      const data = (await response.json()) as {
+        ok?: boolean
+        message?: string
+        wallTheme?: WallThemeId
+      }
+      if (!response.ok || !data.ok) {
+        throw new Error(data.message || 'Gagal menyimpan warna dinding.')
+      }
+      setSelectedTheme(data.wallTheme ?? nextTheme)
+      setThemeMessage('Warna dinding disimpan ke MongoDB.')
+      onSaved()
+    } catch (err) {
+      setThemeError(
+        err instanceof Error ? err.message : 'Gagal menyimpan warna dinding.',
+      )
+    } finally {
+      setThemeSaving(false)
+    }
+  }
+
   return (
     <div
       className="absolute inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
@@ -207,10 +253,10 @@ export function SettingsPanel({
           <div className="min-w-0 flex-1">
             <p className="hud-kicker">Pengaturan</p>
             <h2 id="settings-title" className="text-[16px] font-semibold text-white">
-              API Key
+              API Key &amp; Tampilan
             </h2>
             <p className="mt-0.5 text-[10.5px] text-slate-400">
-              {info.hint}
+              Kelola API key dan warna dinding kantor.
             </p>
           </div>
           <button
@@ -306,8 +352,7 @@ export function SettingsPanel({
               </button>
             </div>
             <p className="mt-1.5 text-[9px] leading-relaxed text-slate-500">
-              Key disimpan di server pada <code className="text-slate-400">data/settings.json</code>{' '}
-              dan tidak pernah dikirim kembali ke browser. File di-ignore git.
+              Key disimpan di server pada MongoDB dan tidak pernah dikirim kembali ke browser.
             </p>
           </div>
 
@@ -362,6 +407,70 @@ export function SettingsPanel({
               <ExternalLink size={10} />
             </a>
           </div>
+        </div>
+
+        <div className="border-t border-white/10 px-5 py-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="hud-kicker">Tampilan</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-white">
+                Warna dinding kantor
+              </p>
+              <p className="mt-0.5 text-[9px] leading-relaxed text-slate-500">
+                Disimpan di MongoDB dan dipakai di semua sesi browser.
+              </p>
+            </div>
+            {themeSaving ? (
+              <Loader2 size={15} className="animate-spin text-sky-300" />
+            ) : (
+              <Palette size={16} className="text-sky-300" />
+            )}
+          </div>
+
+          <div className="mt-3 grid grid-cols-3 gap-2">
+            {WALL_THEMES.map((theme) => {
+              const active = selectedTheme === theme.id
+              return (
+                <button
+                  key={theme.id}
+                  type="button"
+                  onClick={() => void chooseTheme(theme.id)}
+                  disabled={themeSaving}
+                  aria-label={`Warna dinding ${theme.label}`}
+                  className={cn(
+                    'rounded-xl border p-1.5 text-left transition-colors disabled:opacity-60',
+                    active
+                      ? 'border-sky-300/60 bg-sky-300/10'
+                      : 'border-white/10 bg-white/[0.025] hover:border-white/20 hover:bg-white/[0.05]',
+                  )}
+                >
+                  <span className="flex h-7 overflow-hidden rounded-md border border-black/25">
+                    <span
+                      className="flex-1"
+                      style={{ backgroundColor: theme.upper }}
+                    />
+                    <span
+                      className="flex-1"
+                      style={{ backgroundColor: theme.lower }}
+                    />
+                  </span>
+                  <span className="mt-1 flex items-center justify-between gap-1 px-0.5">
+                    <span className="truncate text-[9px] font-semibold text-slate-300">
+                      {theme.label}
+                    </span>
+                    {active && <Check size={9} className="shrink-0 text-sky-300" />}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+
+          {themeError && (
+            <p className="mt-2 text-[9px] text-rose-300">{themeError}</p>
+          )}
+          {themeMessage && (
+            <p className="mt-2 text-[9px] text-emerald-300">{themeMessage}</p>
+          )}
         </div>
       </div>
     </div>

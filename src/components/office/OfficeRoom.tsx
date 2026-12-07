@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { getFloorTexture } from '@/lib/textures'
 import { ROOM } from '@/office/seat-layout'
 import type { SprintTaskSummary } from '@/office/types'
+import { getWallTheme, type WallThemeId } from '@/office/wall-themes'
 import { SprintBoard } from './SprintBoard'
 
 const CLOCK_TICKS = Array.from({ length: 60 }, (_, index) => ({
@@ -357,8 +358,15 @@ function WallFrames() {
   )
 }
 
-export function OfficeRoom({ sprintTasks }: { sprintTasks: SprintTaskSummary[] }) {
+export function OfficeRoom({
+  sprintTasks,
+  wallTheme,
+}: {
+  sprintTasks: SprintTaskSummary[]
+  wallTheme: WallThemeId
+}) {
   const floor = useMemo(() => getFloorTexture(), [])
+  const theme = getWallTheme(wallTheme)
 
   return (
     <group>
@@ -378,39 +386,39 @@ export function OfficeRoom({ sprintTasks }: { sprintTasks: SprintTaskSummary[] }
         <meshStandardMaterial color="#0b1811" roughness={0.96} />
       </mesh>
 
-      {/* Two corner walls, upper lavender + lower blue */}
+      {/* Two corner walls with theme colors */}
       <mesh position={[0, 2.2, -6.1]} receiveShadow>
         <boxGeometry args={[ROOM.width + 0.4, 4.4, 0.2]} />
-        <meshStandardMaterial color="#8589a8" roughness={0.92} />
+        <meshStandardMaterial color={theme.upper} roughness={0.92} />
       </mesh>
       <mesh position={[0, 0.6, -5.985]} receiveShadow>
         <boxGeometry args={[ROOM.width + 0.4, 1.2, 0.04]} />
-        <meshStandardMaterial color="#3f5f84" roughness={0.9} />
+        <meshStandardMaterial color={theme.lower} roughness={0.9} />
       </mesh>
       <mesh position={[0, 1.22, -5.975]} receiveShadow>
         <boxGeometry args={[ROOM.width + 0.4, 0.06, 0.06]} />
-        <meshStandardMaterial color="#1f2c3c" roughness={0.8} />
+        <meshStandardMaterial color={theme.trim} roughness={0.8} />
       </mesh>
       <mesh position={[0, 0.08, -5.97]}>
         <boxGeometry args={[ROOM.width + 0.4, 0.16, 0.05]} />
-        <meshStandardMaterial color="#1a2431" roughness={0.8} />
+        <meshStandardMaterial color={theme.base} roughness={0.8} />
       </mesh>
 
       <mesh position={[7.1, 2.2, 0]} receiveShadow>
         <boxGeometry args={[0.2, 4.4, ROOM.depth + 0.4]} />
-        <meshStandardMaterial color="#7c809e" roughness={0.92} />
+        <meshStandardMaterial color={theme.upperAlt} roughness={0.92} />
       </mesh>
       <mesh position={[6.985, 0.6, 0]} receiveShadow>
         <boxGeometry args={[0.04, 1.2, ROOM.depth + 0.4]} />
-        <meshStandardMaterial color="#3a587a" roughness={0.9} />
+        <meshStandardMaterial color={theme.lowerAlt} roughness={0.9} />
       </mesh>
       <mesh position={[6.975, 1.22, 0]} receiveShadow>
         <boxGeometry args={[0.06, 0.06, ROOM.depth + 0.4]} />
-        <meshStandardMaterial color="#1f2c3c" roughness={0.8} />
+        <meshStandardMaterial color={theme.trim} roughness={0.8} />
       </mesh>
       <mesh position={[6.97, 0.08, 0]}>
         <boxGeometry args={[0.05, 0.16, ROOM.depth + 0.4]} />
-        <meshStandardMaterial color="#1a2431" roughness={0.8} />
+        <meshStandardMaterial color={theme.base} roughness={0.8} />
       </mesh>
 
       {/* Wall decor */}

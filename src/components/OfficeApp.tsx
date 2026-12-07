@@ -10,6 +10,11 @@ import {
 import { buildEmployeeViews } from '@/office/selectors'
 import { useOfficeStore } from '@/office/use-office-store'
 import { SEATS } from '@/office/seat-layout'
+import {
+  DEFAULT_WALL_THEME_ID,
+  isWallThemeId,
+  type WallThemeId,
+} from '@/office/wall-themes'
 import type {
   HireInput,
   HireResult,
@@ -59,6 +64,7 @@ export function OfficeApp() {
   const [providers, setProviders] = useState<{ gemini: boolean; deepseek: boolean } | null>(
     null,
   )
+  const [wallTheme, setWallTheme] = useState<WallThemeId>(DEFAULT_WALL_THEME_ID)
   const [geminiModels, setGeminiModels] = useState<ModelOption[] | null>(null)
   const [modelsLoading, setModelsLoading] = useState(false)
   const [modelsError, setModelsError] = useState<string | null>(null)
@@ -99,11 +105,18 @@ export function OfficeApp() {
   const refreshProviders = useCallback(async () => {
     try {
       const response = await fetch('/api/office/providers', { cache: 'no-store' })
-      const data = (await response.json()) as { gemini?: boolean; deepseek?: boolean }
+      const data = (await response.json()) as {
+        gemini?: boolean
+        deepseek?: boolean
+        wallTheme?: unknown
+      }
       setProviders({
         gemini: Boolean(data.gemini),
         deepseek: Boolean(data.deepseek),
       })
+      if (isWallThemeId(data.wallTheme)) {
+        setWallTheme(data.wallTheme)
+      }
     } catch {
       setProviders({ gemini: false, deepseek: false })
     }
@@ -310,7 +323,7 @@ export function OfficeApp() {
   const handleSettingsSaved = useCallback(() => {
     void refreshProviders()
     void refreshGeminiModels()
-    notify('Pengaturan API key diperbarui.', 'success')
+    notify('Pengaturan diperbarui.', 'success')
   }, [notify, refreshGeminiModels, refreshProviders])
 
   const openStaff = useCallback(() => {
@@ -339,6 +352,7 @@ export function OfficeApp() {
         <OfficeScene
           employees={employeeViews}
           sprintTasks={sprintTasks}
+          wallTheme={wallTheme}
           selectedId={selectedEmployeeId}
           showSeatMarkers={sidebarTab === 'staff'}
           onSelect={(employeeId) => {
@@ -524,6 +538,7 @@ export function OfficeApp() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSaved={handleSettingsSaved}
+        wallTheme={wallTheme}
       />
 
       {!selectedEmployee && !selectedTask && employeeViews.length > 0 && (

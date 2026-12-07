@@ -3,6 +3,11 @@ import 'server-only'
 import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { getDb } from '@/lib/mongodb'
+import {
+  DEFAULT_WALL_THEME_ID,
+  isWallThemeId,
+  type WallThemeId,
+} from '@/office/wall-themes'
 
 const COLLECTION = 'settings'
 const DOCUMENT_ID = 'api-keys'
@@ -13,6 +18,7 @@ export type ApiKeyProvider = 'gemini' | 'deepseek'
 type StoredSettings = {
   geminiApiKey?: string
   deepseekApiKey?: string
+  wallTheme?: WallThemeId
   updatedAt?: number
 }
 
@@ -38,6 +44,7 @@ async function readLegacySettings(): Promise<StoredSettings> {
     return {
       geminiApiKey: normalizeKey(parsed.geminiApiKey),
       deepseekApiKey: normalizeKey(parsed.deepseekApiKey),
+      wallTheme: isWallThemeId(parsed.wallTheme) ? parsed.wallTheme : undefined,
       updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : undefined,
     }
   } catch {
@@ -58,6 +65,7 @@ async function readStoredSettings(): Promise<StoredSettings> {
     return {
       geminiApiKey: normalizeKey(document.geminiApiKey),
       deepseekApiKey: normalizeKey(document.deepseekApiKey),
+      wallTheme: isWallThemeId(document.wallTheme) ? document.wallTheme : undefined,
       updatedAt:
         typeof document.updatedAt === 'number' ? document.updatedAt : undefined,
     }
@@ -90,6 +98,8 @@ async function writeStoredSettings(settings: StoredSettings): Promise<void> {
   else unset.geminiApiKey = ''
   if (deepseekApiKey) set.deepseekApiKey = deepseekApiKey
   else unset.deepseekApiKey = ''
+  if (settings.wallTheme) set.wallTheme = settings.wallTheme
+  else unset.wallTheme = ''
 
   await db.collection<SettingsDocument>(COLLECTION).updateOne(
     { _id: DOCUMENT_ID },
@@ -142,6 +152,20 @@ export async function getProviderSettingsStatus(
   return provider === 'gemini'
     ? getGeminiSettingsStatus()
     : getDeepSeekSettingsStatus()
+}
+
+export async function getWallTheme(): Promise<WallThemeId> {
+  const settings = await readStoredSettings()
+  return settings.wallTheme ?? DEFAULT_WALL_THEME_ID
+}
+
+export async function saveWallTheme(value: unknown): Promise<WallThemeId> {
+  if (!isWallThemeId(value)) {
+    throw new Error('Tema warna dinding tidak valid.')
+  }
+  const current = await readStoredSettings()
+  await writeStoredSettings({ ...current, wallTheme: value })
+  return value
 }
 
 export async function saveProviderApiKey(
