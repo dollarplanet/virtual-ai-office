@@ -27,6 +27,7 @@ import type {
 } from './types'
 
 const STORAGE_KEY = 'virtual-ai-office:workflow:v1'
+const STATE_API = '/api/office/state'
 
 const SKILL_TYPES: SkillType[] = ['image', 'video', 'text', 'coding']
 const ACTIVE_TASK_STATUSES: TaskStatus[] = ['entering', 'running', 'review', 'needs_action']
@@ -159,6 +160,9 @@ export class OfficeClientSource implements OfficeSource {
   private taskTimeouts = new Map<string, Set<number>>()
   private progressIntervals = new Map<string, number>()
   private saveTimer: number | null = null
+  private mongoSaveTimer: number | null = null
+  private mongoSaving = false
+  private mongoPending = false
   private started = false
 
   getSnapshot = () => this.state
@@ -177,14 +181,76 @@ export class OfficeClientSource implements OfficeSource {
     this.started = true
     if (typeof window === 'undefined') return
 
-    let restored: StoredState | null = null
+    window.addEventListener('pagehide', () => this.flushSave())
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') this.flushSave()
+    })
+
+    void this.hydrate()
+  }
+
+  private readLegacyState(): StoredState | null {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY)
-      if (raw) restored = this.restore(JSON.parse(raw) as StoredState)
+      if (!raw) return null
+      const parsed = JSON.parse(raw) as Partial<StoredState>
+      if (!Array.isArray(parsed.employees) || !Array.isArray(parsed.tasks)) {
+        return null
+      }
+      return { employees: parsed.employees, tasks: parsed.tasks }
     } catch {
-      restored = null
+      return null
+    }
+  }
+
+  private clearLocalCache() {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY)
+    } catch {
+      // localStorage bisa diblokir; tidak masalah karena MongoDB sumber utama.
+    }
+  }
+
+  private async hydrate() {
+    let stored: StoredState | null = null
+    let serverAvailable = false
+    let migrateLegacy = false
+
+    try {
+      const response = await fetch(STATE_API, { cache: 'no-store' })
+      const data = (await response.json().catch(() => null)) as
+        | {
+            ok?: boolean
+            initialized?: boolean
+            employees?: unknown
+            tasks?: unknown
+          }
+        | null
+
+      if (response.ok && data?.ok) {
+        serverAvailable = true
+        if (data.initialized) {
+          stored = {
+            employees: Array.isArray(data.employees) ? (data.employees as Employee[]) : [],
+            tasks: Array.isArray(data.tasks) ? (data.tasks as Task[]) : [],
+          }
+        } else {
+          const legacy = this.readLegacyState()
+          if (legacy) {
+            stored = legacy
+          }
+          migrateLegacy = true
+        }
+      }
+    } catch {
+      // MongoDB/API tidak tersedia; pakai cache lokal sebagai fallback.
     }
 
+    if (!serverAvailable) {
+      stored = this.readLegacyState()
+    }
+
+    const restored = stored ? this.restore(stored) : null
     this.state = {
       hydrated: true,
       employees: restored?.employees ?? [],
@@ -192,10 +258,16 @@ export class OfficeClientSource implements OfficeSource {
     }
     this.notify()
     window.setTimeout(() => this.scheduleSeats(), 50)
-    window.addEventListener('pagehide', () => this.flushSave())
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.flushSave()
-    })
+
+    if (serverAvailable) {
+      this.clearLocalCache()
+      if (migrateLegacy) {
+        void this.saveStateToMongo({
+          employees: this.state.employees,
+          tasks: this.state.tasks,
+        })
+      }
+    }
   }
 
   hire(input: HireInput): HireResult {
@@ -623,12 +695,23 @@ export class OfficeClientSource implements OfficeSource {
     return { ok: true, taskId: current.id }
   }
 
+  flushPersistence() {
+    if (typeof window === 'undefined' || !this.state.hydrated) return
+    if (this.mongoSaveTimer) {
+      window.clearTimeout(this.mongoSaveTimer)
+      this.mongoSaveTimer = null
+    }
+    this.persistLocal()
+    void this.flushMongo()
+  }
+
   reset() {
     this.clearAllTimers()
     this.state = { hydrated: true, employees: [], tasks: [] }
     this.notify()
     if (typeof window !== 'undefined') {
-      window.localStorage.removeItem(STORAGE_KEY)
+      this.clearLocalCache()
+      void this.saveStateToMongo({ employees: [], tasks: [] })
     }
   }
 
@@ -1153,6 +1236,10 @@ export class OfficeClientSource implements OfficeSource {
       window.clearTimeout(this.saveTimer)
       this.saveTimer = null
     }
+    if (this.mongoSaveTimer) {
+      window.clearTimeout(this.mongoSaveTimer)
+      this.mongoSaveTimer = null
+    }
   }
 
   private restore(raw: StoredState): StoredState {
@@ -1181,6 +1268,14 @@ export class OfficeClientSource implements OfficeSource {
       : []
 
     const employeeIds = new Set(employees.map((employee) => employee.id))
+    const usedSeatIds = new Set<string>()
+
+    const resolveSeat = (seatId: unknown) => {
+      if (typeof seatId !== 'string') return undefined
+      if (!getSeat(seatId) || usedSeatIds.has(seatId)) return undefined
+      usedSeatIds.add(seatId)
+      return seatId
+    }
 
     const tasks = Array.isArray(raw.tasks)
       ? raw.tasks
@@ -1188,36 +1283,6 @@ export class OfficeClientSource implements OfficeSource {
           .map((task): Task => {
             const assigned = task.assignedEmployeeId
             const assignedExists = assigned ? employeeIds.has(assigned) : false
-
-            if (task.status === 'waiting_approval') {
-              return {
-                ...task,
-                status: 'review',
-                seatId: undefined,
-                activity: null,
-                progress: 100,
-                approval: undefined,
-                assignedEmployeeId: assignedExists ? assigned : undefined,
-              }
-            }
-
-            if (
-              task.status === 'entering' ||
-              task.status === 'running'
-            ) {
-              const canWait = Boolean(assignedExists && task.seatId)
-              return {
-                ...task,
-                status: canWait ? 'needs_action' : 'error',
-                error: 'Task terputus karena halaman dimuat ulang. Silakan retry.',
-                seatId: undefined,
-                activity: null,
-                progress: 100,
-                approval: undefined,
-                assignedEmployeeId: assignedExists ? assigned : undefined,
-                finishedAt: canWait ? undefined : now(),
-              }
-            }
 
             const isTerminal =
               task.status === 'done' ||
@@ -1234,6 +1299,45 @@ export class OfficeClientSource implements OfficeSource {
                 activity: null,
                 progress: 0,
                 approval: undefined,
+                finishedAt: undefined,
+              }
+            }
+
+            if (task.status === 'waiting_approval') {
+              return {
+                ...task,
+                status: 'review',
+                seatId: resolveSeat(task.seatId),
+                activity: null,
+                progress: 100,
+                approval: undefined,
+                assignedEmployeeId: assignedExists ? assigned : undefined,
+                finishedAt: undefined,
+              }
+            }
+
+            if (task.status === 'entering' || task.status === 'running') {
+              const canWait = assignedExists
+              return {
+                ...task,
+                status: canWait ? 'needs_action' : 'error',
+                error: 'Task terputus karena halaman dimuat ulang. Silakan retry.',
+                seatId: canWait ? resolveSeat(task.seatId) : undefined,
+                activity: null,
+                progress: 100,
+                approval: undefined,
+                assignedEmployeeId: canWait ? assigned : undefined,
+                finishedAt: canWait ? undefined : now(),
+              }
+            }
+
+            if (task.status === 'review' || task.status === 'needs_action') {
+              return {
+                ...task,
+                seatId: resolveSeat(task.seatId),
+                activity: null,
+                approval: undefined,
+                finishedAt: undefined,
               }
             }
 
@@ -1260,31 +1364,102 @@ export class OfficeClientSource implements OfficeSource {
 
   private queueSave() {
     if (typeof window === 'undefined' || !this.state.hydrated) return
+
     if (this.saveTimer) window.clearTimeout(this.saveTimer)
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null
-      this.persist()
+      this.persistLocal()
     }, 140)
+
+    if (this.mongoSaveTimer) window.clearTimeout(this.mongoSaveTimer)
+    this.mongoSaveTimer = window.setTimeout(() => {
+      this.mongoSaveTimer = null
+      void this.flushMongo()
+    }, 900)
   }
 
   private flushSave() {
+    if (typeof window === 'undefined') return
     if (this.saveTimer) {
       window.clearTimeout(this.saveTimer)
       this.saveTimer = null
     }
-    this.persist()
+    if (this.mongoSaveTimer) {
+      window.clearTimeout(this.mongoSaveTimer)
+      this.mongoSaveTimer = null
+    }
+
+    this.persistLocal()
+    if (this.state.hydrated) {
+      this.sendStateBeacon(this.snapshotState())
+    }
   }
 
-  private persist() {
+  private snapshotState(): StoredState {
+    return {
+      employees: this.state.employees,
+      tasks: this.state.tasks,
+    }
+  }
+
+  private persistLocal() {
     if (typeof window === 'undefined' || !this.state.hydrated) return
     try {
-      const payload: StoredState = {
-        employees: this.state.employees,
-        tasks: this.state.tasks,
-      }
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.snapshotState()))
     } catch {
-      // localStorage bisa penuh/diblokir; UI tetap berjalan.
+      // localStorage bisa penuh/diblokir; MongoDB tetap menjadi sumber utama.
+    }
+  }
+
+  private async flushMongo() {
+    if (typeof window === 'undefined' || !this.state.hydrated) return
+    if (this.mongoSaving) {
+      this.mongoPending = true
+      return
+    }
+
+    this.mongoSaving = true
+    try {
+      do {
+        this.mongoPending = false
+        await this.saveStateToMongo(this.snapshotState())
+      } while (this.mongoPending)
+    } finally {
+      this.mongoSaving = false
+    }
+  }
+
+  private async saveStateToMongo(payload: StoredState) {
+    try {
+      await fetch(STATE_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+    } catch {
+      // MongoDB bisa sementara tidak tersedia; cache lokal tetap diperbarui
+      // dan penyimpanan berikutnya akan mencoba lagi.
+    }
+  }
+
+  private sendStateBeacon(payload: StoredState) {
+    const body = JSON.stringify(payload)
+    try {
+      if (typeof navigator !== 'undefined' && 'sendBeacon' in navigator) {
+        const sent = navigator.sendBeacon(
+          STATE_API,
+          new Blob([body], { type: 'application/json' }),
+        )
+        if (sent) return
+      }
+      void fetch(STATE_API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: true,
+      }).catch(() => {})
+    } catch {
+      // Abaikan kegagalan flush terakhir.
     }
   }
 }

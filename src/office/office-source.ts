@@ -26,6 +26,7 @@ export interface OfficeSource {
   approveTask(taskId: string): TaskActionResult
   requestRevision(taskId: string, note: string): TaskActionResult
   moveEmployeeToSeat(employeeId: string, seatId: string): TaskActionResult
+  flushPersistence(): void
   reset(): void
 }
 

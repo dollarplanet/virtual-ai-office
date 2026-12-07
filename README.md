@@ -12,7 +12,7 @@ Ruang kerja 3D untuk mengelola karyawan AI dan task. Karyawan dipisahkan dari ta
 - Setiap karyawan punya **antrian task** (FIFO).
 - **Karyawan unlimited**, tetapi hanya **9 yang bisa bekerja bersamaan** karena jumlah bangku tetap 9.
 - Karyawan hanya masuk kantor dan duduk saat mendapat task. Jika tidak ada bangku, task menunggu bangku (tidak tampil di scene).
-- Bangku kosong dipilih **secara acak** saat task mulai, bukan mengikuti urutan tetap.
+- Bangku kosong dipilih **secara acak** saat task mulai, bukan mengikuti urutan tetap. Setelah dipilih, posisi bangku disimpan dan dipakai lagi setelah reload.
 - Karyawan yang sedang duduk bisa **dipindah ke bangku kosong lain** lewat drawer karyawan; pekerjaan tetap berjalan.
 - Setelah generate selesai, task masuk **Menunggu ACC**. Karyawan tetap duduk di bangku sampai kamu menyetujui hasil atau meminta revisi.
 - **Revisi** mengirim catatan ke karyawan yang sama; karyawan mengerjakan ulang di bangku yang sama, lalu kembali menunggu ACC.
@@ -60,10 +60,13 @@ Antrian kosong → keluar, bangku bebas
   - Teks: Gemini atau DeepSeek.
   - Koding: Gemini atau DeepSeek (output kode, tanpa eksekusi).
 - Model Gemini diambil dinamis dari API key, termasuk model Flash.
-- Pengaturan API key Gemini/DeepSeek dari UI, disimpan server-side di `data/settings.json`.
+- Pengaturan API key Gemini/DeepSeek dari UI, disimpan server-side di **MongoDB**.
+- Karyawan, task, dan status workflow disimpan di **MongoDB**, sehingga persisten lintas browser/device.
 - Appearance karyawan acak dan persisten.
 
 ## Menjalankan
+
+Prasyarat: **MongoDB berjalan** dan `MONGODB_URI` diset lewat environment (misalnya `.env.local`).
 
 ```bash
 npm install
@@ -72,11 +75,35 @@ npm run dev
 
 Buka `http://localhost:3000`.
 
+Konfigurasi MongoDB **wajib lewat environment**:
+
+```bash
+MONGODB_URI="mongodb://127.0.0.1:27017"
+MONGODB_DB="virtual_ai_office"
+```
+
+`MONGODB_URI` wajib diisi. `MONGODB_DB` opsional dengan default `virtual_ai_office`.
+
 ```bash
 npm run typecheck
 npm run build
 npm run start
 ```
+
+## Penyimpanan MongoDB
+
+Database default: `virtual_ai_office`.
+
+| Collection | Document | Isi |
+| --- | --- | --- |
+| `office_state` | `workflow` | `employees`, `tasks`, `seats` (peta employeeId → seatId), `updatedAt` |
+| `settings` | `api-keys` | API key Gemini & DeepSeek, `updatedAt` |
+
+- MongoDB adalah sumber utama saat halaman dimuat.
+- Posisi bangku karyawan aktif ikut tersimpan di `tasks[].seatId` dan `seats`, lalu dipakai kembali di semua sesi browser.
+- Data localStorage lama (`virtual-ai-office:workflow:v1`) dan `data/settings.json` dimigrasikan otomatis saat pertama kali dibaca jika MongoDB belum punya data.
+- Setelah migrasi, file `data/settings.json` lama dihapus agar API key tidak tersimpan ganda.
+- `localStorage` hanya dipakai sebagai cache fallback jika API MongoDB sementara tidak tersedia.
 
 ## Mengatur API key
 
@@ -88,7 +115,7 @@ npm run start
 - Gemini: [Google AI Studio](https://aistudio.google.com/apikey)
 - DeepSeek: [DeepSeek Platform](https://platform.deepseek.com/api_keys)
 
-Key disimpan di `data/settings.json` (mode `0600`, di-ignore git). Browser hanya menerima versi masked.
+Key disimpan di MongoDB (`virtual_ai_office.settings`, dokumen `api-keys`). Browser hanya menerima versi masked. Key lama di `data/settings.json` dimigrasikan otomatis.
 
 ## Status task
 
@@ -112,6 +139,9 @@ Key disimpan di `data/settings.json` (mode `0600`, di-ignore git). Browser hanya
 | GET | `/api/office/providers` | Status key Gemini & DeepSeek |
 | GET | `/api/office/models` | Daftar model Gemini yang didukung key |
 | GET/POST/DELETE | `/api/office/settings` | Simpan/hapus API key (`?provider=gemini\|deepseek`) |
+| GET | `/api/office/state` | Baca state karyawan & task dari MongoDB |
+| POST/PUT | `/api/office/state` | Simpan state karyawan & task ke MongoDB |
+| DELETE | `/api/office/state` | Hapus dokumen state workflow |
 | POST | `/api/office/generate` | Gambar/video Gemini |
 | POST | `/api/office/generate-text` | Teks/koding Gemini atau DeepSeek |
 | GET | `/api/office/assets/[file]` | Serve media + Range |
@@ -120,11 +150,11 @@ Key disimpan di `data/settings.json` (mode `0600`, di-ignore git). Browser hanya
 
 ```text
 src/
-├── app/api/office/          # Providers, models, settings, generate, assets
+├── app/api/office/          # Providers, models, settings, state, generate, assets
 ├── components/
-│   ├── office/              # Scene 3D, furnitur, avatar, status card
+│   ├── office/              # Scene 3D, furnitur, avatar, status card, SprintBoard
 │   └── hud/                 # Top bar, StaffPanel, TaskBoard, drawers, settings
-├── lib/                     # Gemini, DeepSeek, settings store, textures
+├── lib/                     # Gemini, DeepSeek, MongoDB, settings store, textures
 └── office/
     ├── types.ts             # Employee, Task, status, appearance
     ├── appearance.ts        # Random appearance permanent
@@ -137,7 +167,8 @@ src/
 
 ## Batasan saat ini
 
-- State disimpan di `localStorage` (`virtual-ai-office:workflow:v1`).
+- State karyawan/task disimpan di MongoDB (`office_state.workflow`); localStorage hanya cache fallback.
+- API key disimpan di MongoDB (`settings.api-keys`) dalam bentuk plaintext pada MongoDB lokal; amankan akses MongoDB dan aplikasi.
 - Task yang sedang berjalan akan menjadi `needs_action` jika halaman di-reload; karyawan menunggu keputusan retry atau assign ulang.
 - Task yang sedang menunggu ACC tetap tersimpan setelah reload; karyawan dikembalikan ke bangku saat tersedia.
 - Koding menghasilkan kode, belum menjalankan kode di sandbox.

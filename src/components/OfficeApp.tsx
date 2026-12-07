@@ -202,6 +202,7 @@ export function OfficeApp() {
     (input: HireInput): HireResult => {
       const result = source.hire(input)
       if (result.ok && result.employeeId) {
+        source.flushPersistence()
         setHireOpen(false)
         setSidebarTab('staff')
         setSelectedEmployeeId(result.employeeId)
@@ -216,7 +217,10 @@ export function OfficeApp() {
   const handleCreateTask = useCallback(
     (input: TaskInput): TaskActionResult => {
       const result = source.createTask(input)
-      if (result.ok) notify('Task ditambahkan ke backlog.', 'success')
+      if (result.ok) {
+        source.flushPersistence()
+        notify('Task ditambahkan ke backlog.', 'success')
+      }
       return result
     },
     [notify, source],
@@ -225,7 +229,10 @@ export function OfficeApp() {
   const handleAssign = useCallback(
     (taskId: string, employeeId: string): TaskActionResult => {
       const result = source.assignTask(taskId, employeeId)
-      if (result.ok) notify('Task di-assign ke karyawan.', 'success')
+      if (result.ok) {
+        source.flushPersistence()
+        notify('Task di-assign ke karyawan.', 'success')
+      }
       return result
     },
     [notify, source],
@@ -239,6 +246,7 @@ export function OfficeApp() {
         return
       }
       source.fireEmployee(employeeId)
+      source.flushPersistence()
       setSelectedEmployeeId(null)
       notify(`${employee.name} sudah dipecat.`, 'warning')
     },
@@ -251,7 +259,10 @@ export function OfficeApp() {
       input: { skillName: string; skillInstructions: string },
     ): TaskActionResult => {
       const result = source.updateEmployeeSkill(employeeId, input)
-      if (result.ok) notify('Skill karyawan diperbarui.', 'success')
+      if (result.ok) {
+        source.flushPersistence()
+        notify('Skill karyawan diperbarui.', 'success')
+      }
       return result
     },
     [notify, source],
@@ -260,7 +271,10 @@ export function OfficeApp() {
   const handleMoveSeat = useCallback(
     (employeeId: string, seatId: string): TaskActionResult => {
       const result = source.moveEmployeeToSeat(employeeId, seatId)
-      if (result.ok) notify('Karyawan dipindah ke bangku baru.', 'success')
+      if (result.ok) {
+        source.flushPersistence()
+        notify('Karyawan dipindah ke bangku baru.', 'success')
+      }
       return result
     },
     [notify, source],
@@ -269,7 +283,10 @@ export function OfficeApp() {
   const handleUpdateModel = useCallback(
     (employeeId: string, modelId: string): TaskActionResult => {
       const result = source.updateEmployeeModel(employeeId, modelId)
-      if (result.ok) notify('Model karyawan diperbarui.', 'success')
+      if (result.ok) {
+        source.flushPersistence()
+        notify('Model karyawan diperbarui.', 'success')
+      }
       return result
     },
     [notify, source],
@@ -453,18 +470,22 @@ export function OfficeApp() {
         onAssign={handleAssign}
         onUnassign={(taskId) => {
           source.unassignTask(taskId)
+          source.flushPersistence()
           notify('Task dilepas ke backlog.', 'info')
         }}
         onCancel={(taskId) => {
           source.cancelTask(taskId)
+          source.flushPersistence()
           notify('Task dibatalkan.', 'warning')
         }}
         onRetry={(taskId) => {
           source.retryTask(taskId)
+          source.flushPersistence()
           notify('Task di-retry.', 'info')
         }}
         onApprove={(taskId) => {
           const result = source.approveTask(taskId)
+          if (result.ok) source.flushPersistence()
           notify(
             result.ok ? 'Hasil disetujui (ACC).' : result.reason ?? 'Gagal menyetujui task.',
             result.ok ? 'success' : 'warning',
@@ -473,7 +494,10 @@ export function OfficeApp() {
         }}
         onRequestRevision={(taskId, note) => {
           const result = source.requestRevision(taskId, note)
-          if (result.ok) notify('Catatan revisi dikirim ke karyawan.', 'info')
+          if (result.ok) {
+            source.flushPersistence()
+            notify('Catatan revisi dikirim ke karyawan.', 'info')
+          }
           return result
         }}
         onSelectEmployee={(employeeId) => {
@@ -506,6 +530,15 @@ export function OfficeApp() {
         <div className="pointer-events-none absolute bottom-4 right-4 z-10 hidden items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-3 py-1.5 text-[10px] text-slate-400 backdrop-blur md:flex">
           <MousePointerClick size={12} />
           Klik avatar untuk detail karyawan
+        </div>
+      )}
+
+      {!state.hydrated && (
+        <div className="absolute inset-0 z-[70] flex items-center justify-center bg-[#05080c]/85 backdrop-blur-sm">
+          <div className="glass-panel flex items-center gap-3 rounded-2xl px-4 py-3 text-[11px] text-slate-300">
+            <Loader2 size={16} className="animate-spin text-sky-300" />
+            Memuat data kantor dari MongoDB...
+          </div>
         </div>
       )}
 

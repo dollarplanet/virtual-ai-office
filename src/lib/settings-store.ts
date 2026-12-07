@@ -1,10 +1,12 @@
 import 'server-only'
 
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { getDb } from '@/lib/mongodb'
 
-const DATA_DIR = path.join(process.cwd(), 'data')
-const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json')
+const COLLECTION = 'settings'
+const DOCUMENT_ID = 'api-keys'
+const LEGACY_SETTINGS_FILE = path.join(process.cwd(), 'data', 'settings.json')
 
 export type ApiKeyProvider = 'gemini' | 'deepseek'
 
@@ -12,6 +14,10 @@ type StoredSettings = {
   geminiApiKey?: string
   deepseekApiKey?: string
   updatedAt?: number
+}
+
+type SettingsDocument = StoredSettings & {
+  _id: string
 }
 
 export interface ApiKeySettingsStatus {
@@ -25,9 +31,9 @@ function normalizeKey(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined
 }
 
-async function readStoredSettings(): Promise<StoredSettings> {
+async function readLegacySettings(): Promise<StoredSettings> {
   try {
-    const raw = await readFile(SETTINGS_FILE, 'utf8')
+    const raw = await readFile(LEGACY_SETTINGS_FILE, 'utf8')
     const parsed = JSON.parse(raw) as StoredSettings
     return {
       geminiApiKey: normalizeKey(parsed.geminiApiKey),
@@ -39,34 +45,60 @@ async function readStoredSettings(): Promise<StoredSettings> {
   }
 }
 
+async function readStoredSettings(): Promise<StoredSettings> {
+  const db = await getDb()
+  const document = await db
+    .collection<SettingsDocument>(COLLECTION)
+    .findOne({ _id: DOCUMENT_ID })
+
+  if (document) {
+    // MongoDB sudah menjadi sumber utama. Hapus file key lama bila masih ada
+    // agar API key tidak tersimpan ganda di disk.
+    await rm(LEGACY_SETTINGS_FILE, { force: true }).catch(() => {})
+    return {
+      geminiApiKey: normalizeKey(document.geminiApiKey),
+      deepseekApiKey: normalizeKey(document.deepseekApiKey),
+      updatedAt:
+        typeof document.updatedAt === 'number' ? document.updatedAt : undefined,
+    }
+  }
+
+  // Migrasi sekali dari penyimpanan file lama jika MongoDB belum punya data.
+  const legacy = await readLegacySettings()
+  if (legacy.geminiApiKey || legacy.deepseekApiKey) {
+    try {
+      await writeStoredSettings(legacy)
+      await rm(LEGACY_SETTINGS_FILE, { force: true }).catch(() => {})
+    } catch {
+      // Jika MongoDB sedang tidak tersedia, tetap gunakan file lama.
+    }
+    return legacy
+  }
+
+  return {}
+}
+
 async function writeStoredSettings(settings: StoredSettings): Promise<void> {
-  if (!settings.geminiApiKey && !settings.deepseekApiKey) {
-    await rm(SETTINGS_FILE, { force: true })
-    return
-  }
+  const db = await getDb()
+  const set: Record<string, unknown> = { updatedAt: Date.now() }
+  const unset: Record<string, ''> = {}
 
-  await mkdir(DATA_DIR, { recursive: true, mode: 0o700 })
-  try {
-    await chmod(DATA_DIR, 0o700)
-  } catch {
-    // Beberapa filesystem tidak mengizinkan chmod; abaikan.
-  }
+  const geminiApiKey = normalizeKey(settings.geminiApiKey)
+  const deepseekApiKey = normalizeKey(settings.deepseekApiKey)
 
-  const temporary = `${SETTINGS_FILE}.${Date.now()}.tmp`
-  await writeFile(
-    temporary,
-    JSON.stringify({ ...settings, updatedAt: Date.now() }, null, 2),
+  if (geminiApiKey) set.geminiApiKey = geminiApiKey
+  else unset.geminiApiKey = ''
+  if (deepseekApiKey) set.deepseekApiKey = deepseekApiKey
+  else unset.deepseekApiKey = ''
+
+  await db.collection<SettingsDocument>(COLLECTION).updateOne(
+    { _id: DOCUMENT_ID },
     {
-      encoding: 'utf8',
-      mode: 0o600,
+      $set: set,
+      ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
     },
+    { upsert: true },
   )
-  await rename(temporary, SETTINGS_FILE)
-  try {
-    await chmod(SETTINGS_FILE, 0o600)
-  } catch {
-    // Abaikan jika chmod tidak didukung.
-  }
 }
 
 export function maskApiKey(key: string): string {
