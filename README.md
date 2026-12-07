@@ -46,7 +46,7 @@ Antrian kosong → keluar, bangku bebas
 - Di sofa dan bean bag, kepala karyawan menunduk seperti sedang melihat layar laptop.
 - Sofa tidak menampilkan laptop saat kosong; laptop muncul dan dipangku hanya ketika ada karyawan yang duduk.
 - Kamera isometric: hanya zoom dan pan (tanpa rotasi), dengan tombol reset kamera.
-- Suasana kantor malam: lampu meja hangat, cahaya bulan dingin, dan pepohonan gelap di luar kantor.
+- Pencahayaan luar kantor mengikuti jam lokal secara realtime: fajar, siang, senja, dan malam mengubah warna langit/kabut, arah dan warna cahaya matahari/bulan, serta intensitas ambient.
 - Robot vacuum otomatis berkeliling ruangan, berbelok saat menabrak dinding atau furnitur.
 - Jam dinding di atas bangku menampilkan waktu lokal secara realtime (jam, menit, detik).
 - Layar “Task ongoing” menampilkan ringkasan task aktif dan berganti task otomatis setiap 5 detik.

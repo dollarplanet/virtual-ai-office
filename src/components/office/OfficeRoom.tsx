@@ -442,23 +442,7 @@ export function OfficeRoom({
       {/* Night exterior */}
       <TreeLine />
 
-      {/* Night lighting: cool moonlight + warm interior pools */}
-      <ambientLight intensity={0.58} color="#8ea2c9" />
-      <hemisphereLight args={['#7d94c7', '#241a12', 0.7]} />
-      <directionalLight
-        position={[-11, 17, 13]}
-        intensity={1.9}
-        color="#b7caff"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0004}
-        shadow-camera-left={-14}
-        shadow-camera-right={14}
-        shadow-camera-top={13}
-        shadow-camera-bottom={-13}
-        shadow-camera-near={1}
-        shadow-camera-far={44}
-      />
+      {/* Pencahayaan lingkungan luar mengikuti jam lokal. */}
       <pointLight position={[0, 2.9, 0.6]} intensity={12} distance={16} decay={2} color="#9db4e8" />
       <pointLight position={[-3.6, 3.3, -1.4]} intensity={30} distance={10} decay={2} color="#ffc38a" />
       <pointLight position={[3.2, 2.9, -2.8]} intensity={18} distance={8} decay={2} color="#ffbf94" />

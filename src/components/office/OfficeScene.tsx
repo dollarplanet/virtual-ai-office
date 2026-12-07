@@ -10,6 +10,7 @@ import type { SprintTaskSummary, VirtualEmployee } from '@/office/types'
 import type { WallThemeId } from '@/office/wall-themes'
 import { EmployeeAvatar } from './EmployeeAvatar'
 import { BeanBagUnit, BenchUnit, DeskUnit, SofaUnit } from './OfficeFurniture'
+import { OfficeEnvironment } from './OfficeEnvironment'
 import { OfficeRoom } from './OfficeRoom'
 import { RobotVacuum } from './RobotVacuum'
 import { SeatMarker } from './SeatMarker'
@@ -85,9 +86,7 @@ function SceneContents({
 
   return (
     <>
-      <color attach="background" args={['#050a12']} />
-      <fog attach="fog" args={['#050a12', 32, 78]} />
-
+      <OfficeEnvironment />
       <OfficeRoom sprintTasks={sprintTasks} wallTheme={wallTheme} />
 
       {DESKS.map((spec) => {
