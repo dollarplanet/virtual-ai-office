@@ -9,8 +9,10 @@ import {
   type WallThemeId,
 } from '@/office/wall-themes'
 
-const COLLECTION = 'settings'
-const DOCUMENT_ID = 'api-keys'
+const META_COLLECTION = 'office_meta'
+const META_DOCUMENT_ID = 'workflow'
+const LEGACY_SETTINGS_COLLECTION = 'settings'
+const LEGACY_SETTINGS_DOCUMENT_ID = 'api-keys'
 const LEGACY_SETTINGS_FILE = path.join(process.cwd(), 'data', 'settings.json')
 
 export type ApiKeyProvider = 'gemini' | 'deepseek'
@@ -24,6 +26,7 @@ type StoredSettings = {
 
 type SettingsDocument = StoredSettings & {
   _id: string
+  initialized?: boolean
 }
 
 export interface ApiKeySettingsStatus {
@@ -52,38 +55,65 @@ async function readLegacySettings(): Promise<StoredSettings> {
   }
 }
 
+function mapSettings(document: SettingsDocument | null): StoredSettings {
+  return {
+    geminiApiKey: normalizeKey(document?.geminiApiKey),
+    deepseekApiKey: normalizeKey(document?.deepseekApiKey),
+    wallTheme: isWallThemeId(document?.wallTheme) ? document.wallTheme : undefined,
+    updatedAt:
+      typeof document?.updatedAt === 'number' ? document.updatedAt : undefined,
+  }
+}
+
 async function readStoredSettings(): Promise<StoredSettings> {
   const db = await getDb()
-  const document = await db
-    .collection<SettingsDocument>(COLLECTION)
-    .findOne({ _id: DOCUMENT_ID })
+  const metaCollection = db.collection<SettingsDocument>(META_COLLECTION)
+  const legacyCollection = db.collection<SettingsDocument>(
+    LEGACY_SETTINGS_COLLECTION,
+  )
+  const metaDocument = await metaCollection.findOne({ _id: META_DOCUMENT_ID })
+  const legacyDocument = await legacyCollection
+    .findOne({ _id: LEGACY_SETTINGS_DOCUMENT_ID })
+    .catch(() => null)
 
-  if (document) {
-    // MongoDB sudah menjadi sumber utama. Hapus file key lama bila masih ada
-    // agar API key tidak tersimpan ganda di disk.
-    await rm(LEGACY_SETTINGS_FILE, { force: true }).catch(() => {})
-    return {
-      geminiApiKey: normalizeKey(document.geminiApiKey),
-      deepseekApiKey: normalizeKey(document.deepseekApiKey),
-      wallTheme: isWallThemeId(document.wallTheme) ? document.wallTheme : undefined,
-      updatedAt:
-        typeof document.updatedAt === 'number' ? document.updatedAt : undefined,
+  let settings = mapSettings(metaDocument)
+  let migrate = false
+
+  if (legacyDocument) {
+    const legacy = mapSettings(legacyDocument)
+    settings = {
+      geminiApiKey: settings.geminiApiKey ?? legacy.geminiApiKey,
+      deepseekApiKey: settings.deepseekApiKey ?? legacy.deepseekApiKey,
+      wallTheme: settings.wallTheme ?? legacy.wallTheme,
     }
+    migrate = true
   }
 
-  // Migrasi sekali dari penyimpanan file lama jika MongoDB belum punya data.
-  const legacy = await readLegacySettings()
-  if (legacy.geminiApiKey || legacy.deepseekApiKey) {
+  const legacyFile = await readLegacySettings()
+  if (legacyFile.geminiApiKey || legacyFile.deepseekApiKey) {
+    settings = {
+      geminiApiKey: settings.geminiApiKey ?? legacyFile.geminiApiKey,
+      deepseekApiKey: settings.deepseekApiKey ?? legacyFile.deepseekApiKey,
+      wallTheme: settings.wallTheme ?? legacyFile.wallTheme,
+    }
+    migrate = true
+  }
+
+  if (migrate) {
     try {
-      await writeStoredSettings(legacy)
+      await writeStoredSettings(settings)
+      if (legacyDocument) {
+        await legacyCollection.drop().catch(() => {})
+      }
       await rm(LEGACY_SETTINGS_FILE, { force: true }).catch(() => {})
     } catch {
-      // Jika MongoDB sedang tidak tersedia, tetap gunakan file lama.
+      // Jika MongoDB sedang tidak tersedia, tetap gunakan data lama.
     }
-    return legacy
+  } else if (metaDocument?.geminiApiKey || metaDocument?.deepseekApiKey) {
+    await rm(LEGACY_SETTINGS_FILE, { force: true }).catch(() => {})
   }
 
-  return {}
+  return settings
 }
 
 async function writeStoredSettings(settings: StoredSettings): Promise<void> {
@@ -101,8 +131,8 @@ async function writeStoredSettings(settings: StoredSettings): Promise<void> {
   if (settings.wallTheme) set.wallTheme = settings.wallTheme
   else unset.wallTheme = ''
 
-  await db.collection<SettingsDocument>(COLLECTION).updateOne(
-    { _id: DOCUMENT_ID },
+  await db.collection<SettingsDocument>(META_COLLECTION).updateOne(
+    { _id: META_DOCUMENT_ID },
     {
       $set: set,
       ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),

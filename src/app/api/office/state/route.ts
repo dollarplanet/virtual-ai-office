@@ -1,68 +1,181 @@
 import { NextResponse } from 'next/server'
+import type { Db } from 'mongodb'
 import { getDb } from '@/lib/mongodb'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const COLLECTION = 'office_state'
-const DOCUMENT_ID = 'workflow'
+const EMPLOYEES_COLLECTION = 'employees'
+const TASKS_COLLECTION = 'tasks'
+const META_COLLECTION = 'office_meta'
+const LEGACY_COLLECTION = 'office_state'
+const META_ID = 'workflow'
+
+type Entity = { id: string } & Record<string, unknown>
+type StoredDocument = Entity & { _id: string }
 
 type WorkflowBody = {
   employees?: unknown
   tasks?: unknown
 }
 
-type WorkflowDocument = {
+type MetaDocument = {
   _id: string
-  employees: unknown[]
-  tasks: unknown[]
-  seats?: Record<string, string>
+  initialized?: boolean
   updatedAt?: Date
 }
 
-function deriveSeats(tasks: unknown[]): Record<string, string> {
-  const seats: Record<string, string> = {}
-  for (const item of tasks) {
-    if (!item || typeof item !== 'object') continue
-    const task = item as {
-      assignedEmployeeId?: unknown
-      seatId?: unknown
-    }
-    if (
-      typeof task.assignedEmployeeId === 'string' &&
-      typeof task.seatId === 'string' &&
-      task.seatId.length > 0
-    ) {
-      seats[task.assignedEmployeeId] = task.seatId
-    }
-  }
-  return seats
+type LegacyDocument = {
+  _id: string
+  employees?: unknown
+  tasks?: unknown
+  seats?: unknown
 }
 
 function noStoreHeaders() {
   return { 'Cache-Control': 'no-store' }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function takeDocuments(value: unknown): Entity[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter(
+      (item): item is Entity =>
+        isRecord(item) && typeof item.id === 'string' && item.id.length > 0,
+    )
+    .map((item) => ({ ...item }))
+}
+
+function toDocument(entity: Entity): StoredDocument {
+  const { _id: _ignored, ...rest } = entity
+  return { ...rest, _id: entity.id } as StoredDocument
+}
+
+function fromDocument(document: StoredDocument): Entity {
+  const { _id: _ignored, ...rest } = document
+  return rest as Entity
+}
+
+function deriveSeats(tasks: Entity[]): Record<string, string> {
+  const seats: Record<string, string> = {}
+  for (const task of tasks) {
+    const assignedEmployeeId = task.assignedEmployeeId
+    const seatId = task.seatId
+    if (
+      typeof assignedEmployeeId === 'string' &&
+      typeof seatId === 'string' &&
+      seatId.length > 0
+    ) {
+      seats[assignedEmployeeId] = seatId
+    }
+  }
+  return seats
+}
+
+async function readEntities(
+  db: Db,
+  collectionName: string,
+): Promise<Entity[]> {
+  const documents = await db
+    .collection<StoredDocument>(collectionName)
+    .find({})
+    .sort({ createdAt: 1 })
+    .toArray()
+  return documents.map(fromDocument)
+}
+
+async function syncCollection(
+  db: Db,
+  collectionName: string,
+  entities: Entity[],
+) {
+  const documents = entities.map(toDocument)
+  const ids = documents.map((document) => document._id)
+
+  if (documents.length > 0) {
+    await db.collection<StoredDocument>(collectionName).bulkWrite(
+      documents.map((document) => ({
+        replaceOne: {
+          filter: { _id: document._id },
+          replacement: document,
+          upsert: true,
+        },
+      })),
+      { ordered: false },
+    )
+  }
+
+  await db
+    .collection<StoredDocument>(collectionName)
+    .deleteMany(ids.length > 0 ? { _id: { $nin: ids } } : {})
+}
+
+async function persistWorkflow(db: Db, employees: Entity[], tasks: Entity[]) {
+  await Promise.all([
+    syncCollection(db, EMPLOYEES_COLLECTION, employees),
+    syncCollection(db, TASKS_COLLECTION, tasks),
+  ])
+
+  await db.collection<MetaDocument>(META_COLLECTION).updateOne(
+    { _id: META_ID },
+    { $set: { initialized: true, updatedAt: new Date() } },
+    { upsert: true },
+  )
+
+  await db.collection(LEGACY_COLLECTION).drop().catch(() => {})
+}
+
+async function migrateLegacyOfficeState(db: Db) {
+  const meta = await db.collection<MetaDocument>(META_COLLECTION).findOne({ _id: META_ID })
+  let employees = await readEntities(db, EMPLOYEES_COLLECTION)
+  let tasks = await readEntities(db, TASKS_COLLECTION)
+
+  if (meta || employees.length > 0 || tasks.length > 0) {
+    if (!meta) {
+      await db.collection<MetaDocument>(META_COLLECTION).updateOne(
+        { _id: META_ID },
+        { $set: { initialized: true, updatedAt: new Date() } },
+        { upsert: true },
+      )
+    }
+    return { initialized: true, employees, tasks }
+  }
+
+  const legacy = await db.collection<LegacyDocument>(LEGACY_COLLECTION).findOne({ _id: META_ID })
+  if (!legacy) {
+    return { initialized: false, employees: [], tasks: [] }
+  }
+
+  employees = takeDocuments(legacy.employees)
+  tasks = takeDocuments(legacy.tasks)
+
+  const legacySeats = isRecord(legacy.seats) ? legacy.seats : {}
+  tasks = tasks.map((task) => {
+    if (task.seatId || typeof task.assignedEmployeeId !== 'string') return task
+    const seatId = legacySeats[task.assignedEmployeeId]
+    return typeof seatId === 'string' ? { ...task, seatId } : task
+  })
+
+  await persistWorkflow(db, employees, tasks)
+  return { initialized: true, employees, tasks }
+}
+
 export async function GET() {
   try {
     const db = await getDb()
-    const document = await db
-      .collection<WorkflowDocument>(COLLECTION)
-      .findOne({ _id: DOCUMENT_ID })
-    const employees = Array.isArray(document?.employees) ? document.employees : []
-    const tasks = Array.isArray(document?.tasks) ? document.tasks : []
-    const seats =
-      document?.seats && typeof document.seats === 'object'
-        ? document.seats
-        : deriveSeats(tasks)
+    const { initialized, employees, tasks } = await migrateLegacyOfficeState(db)
 
     return NextResponse.json(
       {
         ok: true,
-        initialized: Boolean(document),
+        initialized,
         employees,
         tasks,
-        seats,
+        seats: deriveSeats(tasks),
       },
       { headers: noStoreHeaders() },
     )
@@ -97,29 +210,29 @@ async function saveWorkflow(request: Request) {
     )
   }
 
+  for (const item of [...body.employees, ...body.tasks]) {
+    if (!isRecord(item) || typeof item.id !== 'string' || item.id.length === 0) {
+      return NextResponse.json(
+        { ok: false, message: 'Setiap karyawan dan task wajib punya id.' },
+        { status: 400, headers: noStoreHeaders() },
+      )
+    }
+  }
+
+  const employees = takeDocuments(body.employees)
+  const tasks = takeDocuments(body.tasks)
+
   try {
     const db = await getDb()
+    await persistWorkflow(db, employees, tasks)
     const updatedAt = new Date()
-    const seats = deriveSeats(body.tasks)
-    await db.collection<WorkflowDocument>(COLLECTION).updateOne(
-      { _id: DOCUMENT_ID },
-      {
-        $set: {
-          employees: body.employees,
-          tasks: body.tasks,
-          seats,
-          updatedAt,
-        },
-      },
-      { upsert: true },
-    )
 
     return NextResponse.json(
       {
         ok: true,
-        employees: body.employees.length,
-        tasks: body.tasks.length,
-        seats,
+        employees: employees.length,
+        tasks: tasks.length,
+        seats: deriveSeats(tasks),
         updatedAt: updatedAt.toISOString(),
       },
       { headers: noStoreHeaders() },
@@ -147,7 +260,16 @@ export async function PUT(request: Request) {
 export async function DELETE() {
   try {
     const db = await getDb()
-    await db.collection<WorkflowDocument>(COLLECTION).deleteOne({ _id: DOCUMENT_ID })
+    await Promise.all([
+      db.collection(EMPLOYEES_COLLECTION).deleteMany({}),
+      db.collection(TASKS_COLLECTION).deleteMany({}),
+    ])
+    await db.collection<MetaDocument>(META_COLLECTION).updateOne(
+      { _id: META_ID },
+      { $set: { initialized: true, updatedAt: new Date() } },
+      { upsert: true },
+    )
+    await db.collection(LEGACY_COLLECTION).drop().catch(() => {})
     return NextResponse.json({ ok: true }, { headers: noStoreHeaders() })
   } catch (error) {
     console.error(

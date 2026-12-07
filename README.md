@@ -97,11 +97,13 @@ Database default: `virtual_ai_office`.
 
 | Collection | Document | Isi |
 | --- | --- | --- |
-| `office_state` | `workflow` | `employees`, `tasks`, `seats` (peta employeeId → seatId), `updatedAt` |
-| `settings` | `api-keys` | API key Gemini & DeepSeek, `wallTheme`, `updatedAt` |
+| `employees` | 1 dokumen per karyawan | Data karyawan, skill, model, appearance |
+| `tasks` | 1 dokumen per task | Status, antrian, output, pesan, `seatId`, revisi |
+| `office_meta` | `workflow` | Penanda inisialisasi, API key Gemini & DeepSeek, `wallTheme`, `updatedAt` |
 
-- MongoDB adalah sumber utama saat halaman dimuat.
-- Posisi bangku karyawan aktif ikut tersimpan di `tasks[].seatId` dan `seats`, lalu dipakai kembali di semua sesi browser.
+- Posisi bangku karyawan aktif tersimpan di `tasks[].seatId` dan dipakai kembali di semua sesi browser.
+- Collection `office_state` lama dimigrasikan otomatis ke `employees` + `tasks`, lalu dihapus.
+- Collection `settings` lama (dokumen `api-keys`) dimigrasikan otomatis ke `office_meta.workflow`, lalu dihapus.
 - Data localStorage lama (`virtual-ai-office:workflow:v1`) dan `data/settings.json` dimigrasikan otomatis saat pertama kali dibaca jika MongoDB belum punya data.
 - Setelah migrasi, file `data/settings.json` lama dihapus agar API key tidak tersimpan ganda.
 - `localStorage` hanya dipakai sebagai cache fallback jika API MongoDB sementara tidak tersedia.
@@ -116,7 +118,7 @@ Database default: `virtual_ai_office`.
 - Gemini: [Google AI Studio](https://aistudio.google.com/apikey)
 - DeepSeek: [DeepSeek Platform](https://platform.deepseek.com/api_keys)
 
-Key disimpan di MongoDB (`virtual_ai_office.settings`, dokumen `api-keys`). Browser hanya menerima versi masked. Key lama di `data/settings.json` dimigrasikan otomatis.
+Key disimpan di MongoDB (`virtual_ai_office.office_meta`, dokumen `workflow`). Browser hanya menerima versi masked. Key lama di `data/settings.json` maupun collection `settings` dimigrasikan otomatis.
 
 ## Status task
 
@@ -168,8 +170,8 @@ src/
 
 ## Batasan saat ini
 
-- State karyawan/task disimpan di MongoDB (`office_state.workflow`); localStorage hanya cache fallback.
-- API key disimpan di MongoDB (`settings.api-keys`) dalam bentuk plaintext pada MongoDB lokal; amankan akses MongoDB dan aplikasi.
+- State karyawan/task disimpan di MongoDB (`employees` + `tasks`); localStorage hanya cache fallback.
+- API key disimpan di MongoDB (`office_meta.workflow`) dalam bentuk plaintext pada MongoDB lokal; amankan akses MongoDB dan aplikasi.
 - Task yang sedang berjalan akan menjadi `needs_action` jika halaman di-reload; karyawan menunggu keputusan retry atau assign ulang.
 - Task yang sedang menunggu ACC tetap tersimpan setelah reload; karyawan dikembalikan ke bangku saat tersedia.
 - Koding menghasilkan kode, belum menjalankan kode di sandbox.
